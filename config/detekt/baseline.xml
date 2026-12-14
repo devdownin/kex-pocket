@@ -1,0 +1,52 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:IncidentTopology3DCanvas.kt$@Composable fun IncidentTopology3DCanvas( topology: TopologyGraph, modifier: Modifier = Modifier, onNodeSelected: ((TopologyNode) -&gt; Unit)? = null )</ID>
+    <ID>CyclomaticComplexMethod:KexAppRoot.kt$@Composable fun KexAppRoot( isExpandedScreen: Boolean, biometricAuthenticator: BiometricAuthenticator, onThemeChanged: (Boolean) -&gt; Unit = {}, viewModel: MainViewModel = hiltViewModel() )</ID>
+    <ID>LongMethod:ActionsScreen.kt$@Composable fun ActionsScreen( biometricAuthenticator: BiometricAuthenticator, viewModel: ActionsViewModel = hiltViewModel() )</ID>
+    <ID>LongMethod:AgentScreen.kt$@Composable private fun StructuredAgentCard( message: AgentMessage, onEvidenceClick: (EvidenceItem) -&gt; Unit, onRecommendationClick: (String) -&gt; Unit )</ID>
+    <ID>LongMethod:IncidentTopology3DCanvas.kt$@Composable fun IncidentTopology3DCanvas( topology: TopologyGraph, modifier: Modifier = Modifier, onNodeSelected: ((TopologyNode) -&gt; Unit)? = null )</ID>
+    <ID>LongMethod:KexAppRoot.kt$@Composable fun KexAppRoot( isExpandedScreen: Boolean, biometricAuthenticator: BiometricAuthenticator, onThemeChanged: (Boolean) -&gt; Unit = {}, viewModel: MainViewModel = hiltViewModel() )</ID>
+    <ID>LongMethod:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$private fun seedIncidents(): List&lt;Incident&gt;</ID>
+    <ID>LongMethod:OperationalComponents.kt$@Composable fun ApprovalPanel( action: ActionProposal, canApprove: Boolean, disabledReason: String?, onApproveClick: () -&gt; Unit, onRejectClick: () -&gt; Unit, modifier: Modifier = Modifier, showRiskGauge: Boolean = true )</ID>
+    <ID>LongMethod:SupervisionScreen.kt$@Composable private fun SupervisionContent( overview: OverviewSnapshot, staleBanner: String?, canManageAgents: Boolean, onOpenIncident: (String) -&gt; Unit, onOpenInvestigation: (String) -&gt; Unit, onOpenActions: () -&gt; Unit, onToggleAgent: (String) -&gt; Unit )</ID>
+    <ID>LongMethod:SystemHealthRing3D.kt$@Composable fun SystemHealthRing3D( healthScore: Int, healthStatus: HealthStatus, modifier: Modifier = Modifier, diameter: Dp = 228.dp )</ID>
+    <ID>MaxLineLength:AgentScreen.kt$Text("Erreurs", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceSecondary, modifier = Modifier.weight(0.8f))</ID>
+    <ID>MaxLineLength:AgentScreen.kt$Text("Latence P95", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceSecondary, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:AgentScreen.kt$Text("Période", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceSecondary, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:AgentScreen.kt$Text(row.errorRate, style = MaterialTheme.typography.labelMedium, color = colors.amber, modifier = Modifier.weight(0.8f))</ID>
+    <ID>MaxLineLength:AgentScreen.kt$Text(row.latencyP95, style = MaterialTheme.typography.labelMedium, color = colors.cyan, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:AgentScreen.kt$Text(row.period, style = MaterialTheme.typography.bodySmall, color = colors.onSurfacePrimary, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:IncidentsScreen.kt$Text("SOURCES ET PREUVES MCP (${incident.evidences.size})", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceSecondary)</ID>
+    <ID>MaxLineLength:KexAppRoot.kt$arguments = listOf(navArgument("incidentId") { type = NavType.StringType; nullable = true; defaultValue = null })</ID>
+    <ID>MaxLineLength:MainViewModel.kt$MainViewModel$incidents.count { (it.severity == IncidentSeverity.P1 || it.severity == IncidentSeverity.P2) &amp;&amp; it.status != IncidentStatus.RESOLVED }</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine$InvestigationStep("s1", 1, "Collecte métriques", InvestigationStepState.DONE, "0.6s", 100, "prometheus-prod", "Métriques collectées", """{"status":"ok"}""")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine$InvestigationStep("s2", 2, "Corrélation logs &amp; traces", InvestigationStepState.RUNNING, null, 20, "k8s-logs", "Analyse en cours", """{"running":true}""")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine$InvestigationStep("s3", 3, "Formulation recommandation", InvestigationStepState.PENDING, null, null, "harness-planner", "En attente", "{}")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$ActivityEvent("ev-1", "08:42", EpistemicType.VERIFIED, "Purge DLQ notif-retry réussie (lag 0)", "kex://action/ACT-892?env=PROD-EU-WEST")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$ActivityEvent("ev-2", "08:36", EpistemicType.DIAGNOSTIC, "Lock exclusif identifié sur payments-db-01", "kex://incident/INC-204?env=PROD-EU-WEST")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$InvestigationStep("s1", 1, "Collecte métriques Kafka", InvestigationStepState.DONE, "1.2s", 100, "kafka-explorer", "Lag de 12.4M isolé sur Partition 3.", """{"partition":3,"lag":12418902}""")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$InvestigationStep("s2", 2, "Analyse lag consommateur", InvestigationStepState.DONE, "0.8s", 100, "prometheus-prod", "Consumer group-3 bloqué en boucle de rebalance.", """{"consumer_group":"payments-v2-cg","state":"PreparingRebalance"}""")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$InvestigationStep("s3", 3, "Requêtes MCP Base de données", InvestigationStepState.DONE, "2.4s", 100, "postgres-mcp", "Lock exclusif PID 44812 identifié sur payments-db-01.", """{"pid":44812,"lock":"AccessExclusiveLock","table":"settlements"}""")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$InvestigationStep("s4", 4, "Isolation partition bloquée", InvestigationStepState.RUNNING, null, 78, "kafka-explorer", "Validation du plan de bascule sur Broker #3 sans perte.", """{"target_broker":3,"dry_run":"in_progress","progress":78}""")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$InvestigationStep("s5", 5, "Formulation action corrective", InvestigationStepState.PENDING, null, null, "harness-planner", "En attente de la fin de l'isolation.", """{"status":"pending"}""")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$TimelineEntry("t1", EpistemicType.OBSERVATION, "08:30", "Alerte Kafka lag &gt; 5M", "Seuil P1 franchi sur consumer group payments-v2-cg.")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$TimelineEntry("t2", EpistemicType.HYPOTHESIS, "08:33", "Hypothèse saturation CPU broker", "Écartée après vérification Prometheus (CPU brokers à 48%).", 22)</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$TimelineEntry("t3", EpistemicType.OBSERVATION, "08:36", "Lock PostgreSQL détecté", "Requête MCP postgres_locks_mcp : PID 44812 bloque 39 workers.")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$TimelineEntry("t4", EpistemicType.DIAGNOSTIC, "08:39", "Cause racine confirmée", "Partition 3 figée par le verrou DB sur payments-db-01.", 94)</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$TimelineEntry("t5", EpistemicType.RECOMMENDATION, "08:40", "Action ACT-901 préparée", "Bascule Broker #3 &amp; scaling consommateurs x3 en attente de validation.")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$base.append(" {\"seq\":$i,\"ts\":\"2026-12-14T08:40:${"%02d".format(i % 60)}Z\",\"level\":\"WARN\",\"msg\":\"Consumer group payments-v2-cg rebalance stalled waiting on commit lock payments-db-01\"}")</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$diagnosticSummary = "Partition 3 bloquée suite à un verrou exclusif long sur payments-db-01 empêchant le commit d'offset du consumer group."</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$rawJson = """{"host":"payments-db-01","pid":44812,"mode":"AccessExclusiveLock","table":"settlements","duration_sec":680,"waiting_queries":39}"""</ID>
+    <ID>MaxLineLength:MockKexBackendEngine.kt$MockKexBackendEngine.Companion$val base = StringBuilder("{\n \"tool\": \"kafka_broker_logs\",\n \"broker\": \"broker-eu-west-3\",\n \"partition\": 3,\n \"lag_messages\": 12418902,\n \"entries\": [\n")</ID>
+    <ID>MaxLineLength:StatusAndChromeComponents.kt$Text("Vous allez basculer sur l'environnement de Production. Toute action opérationnelle exigera une validation biométrique et sera journalisée.")</ID>
+    <ID>MaxLineLength:SupervisionScreen.kt$contentDescription = if (agent.state == AgentState.PAUSED) "Reprendre ${agent.name}" else "Suspendre ${agent.name}"</ID>
+    <ID>ModifierMissing:ActionsScreen.kt$ActionsScreen</ID>
+    <ID>ModifierMissing:AgentScreen.kt$AgentScreen</ID>
+    <ID>ModifierMissing:IncidentsScreen.kt$IncidentsScreen</ID>
+    <ID>ModifierMissing:InvestigationsScreen.kt$InvestigationsScreen</ID>
+    <ID>ModifierMissing:KexAppRoot.kt$KexAppRoot</ID>
+    <ID>ModifierMissing:SupervisionScreen.kt$SupervisionScreen</ID>
+  </CurrentIssues>
+</SmellBaseline>

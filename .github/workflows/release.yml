@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   release:
-    name: Build & Package Release
+    name: Build, Sign & Distribute Release
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -51,9 +51,10 @@ jobs:
           fi
           chmod +x gradlew
 
-      - name: Run full test suite & Android Lint
+      - name: Run full test suite, JaCoCo gate & Android Lint
         run: |
-          ./gradlew :domain:test testDebugUnitTest testMockDebugUnitTest testProdDebugUnitTest :app:lintProdDebug --stacktrace
+          ./gradlew :domain:test :domain:jacocoTestCoverageVerification \
+            testDebugUnitTest testMockDebugUnitTest testProdDebugUnitTest :app:lintProdDebug --stacktrace
 
       - name: Build release & debug artifacts
         env:
@@ -76,6 +77,7 @@ jobs:
           esac
 
       - name: Package & optionally sign release artifacts
+        id: package
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -85,12 +87,13 @@ jobs:
           mkdir -p dist
           VERSION_TAG="${GITHUB_REF_NAME:-manual}"
 
-          # Always collect debug APKs for QA/testing
           for apk in app/build/outputs/apk/*/debug/*.apk; do
             [ -f "$apk" ] && cp "$apk" "dist/$(basename "$apk" .apk)-${VERSION_TAG}.apk"
           done
 
+          SIGNED=false
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            SIGNED=true
             echo "Signing release artifacts with configured Android keystore..."
             KEYSTORE_PATH="$(mktemp /tmp/kex-release-XXXXXX.jks)"
             echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
@@ -145,6 +148,10 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+          echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
+          echo "mock_apk=$(ls dist/app-mock-debug-*.apk 2>/dev/null | head -n 1)" >> "$GITHUB_OUTPUT"
+          echo "prod_aab=$(ls dist/app-prod-release-*.aab 2>/dev/null | head -n 1)" >> "$GITHUB_OUTPUT"
+
           (cd dist && sha256sum * > SHA256SUMS.txt)
 
           {
@@ -179,3 +186,42 @@ jobs:
           files: dist/*
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Distribute Mock QA APK to Firebase App Distribution (optional)
+        if: >-
+          steps.package.outputs.mock_apk != '' &&
+          secrets.FIREBASE_APP_ID != '' &&
+          secrets.FIREBASE_CREDENTIAL_FILE_CONTENT != ''
+        uses: wzieba/Firebase-Distribution-Github-Action@v1
+        with:
+          appId: ${{ secrets.FIREBASE_APP_ID }}
+          serviceCredentialsFileContent: ${{ secrets.FIREBASE_CREDENTIAL_FILE_CONTENT }}
+          groups: qa-testers
+          file: ${{ steps.package.outputs.mock_apk }}
+          releaseNotes: "Kex Pocket QA build (${{ github.ref_name }})"
+
+      - name: Upload signed Prod AAB to Google Play Internal Track (optional)
+        if: >-
+          steps.package.outputs.signed == 'true' &&
+          steps.package.outputs.prod_aab != '' &&
+          secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != ''
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.kex.pocket
+          releaseFiles: ${{ steps.package.outputs.prod_aab }}
+          track: internal
+          status: draft
+
+      - name: Record distribution status
+        if: always()
+        env:
+          HAS_FIREBASE: ${{ secrets.FIREBASE_APP_ID != '' && secrets.FIREBASE_CREDENTIAL_FILE_CONTENT != '' }}
+          HAS_PLAY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+        run: |
+          {
+            echo ""
+            echo "## Distribution Channels"
+            echo "- **Firebase App Distribution (QA)**: $([ "$HAS_FIREBASE" = "true" ] && echo "Configured" || echo "Skipped (secrets not configured)")"
+            echo "- **Google Play Internal Track**: $([ "$HAS_PLAY" = "true" ] && echo "Configured" || echo "Skipped (secrets not configured)")"
+          } >> "$GITHUB_STEP_SUMMARY"

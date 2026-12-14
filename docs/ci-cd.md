@@ -1,0 +1,48 @@
+# CI/CD & Qualité — Kex-anHarness Pocket (`com.kex.pocket`)
+
+## Vue d'ensemble des workflows GitHub Actions
+
+| Workflow | Fichier | Déclencheurs | Rôle |
+| :--- | :--- | :--- | :--- |
+| **Android CI** | `.github/workflows/ci.yml` | `push` / `pull_request` (`main`, `develop`, `release/**`, hors `site/**`, `**.md`, `LICENSE`), manuel | Wrapper validation, YAML + OpenAPI 3.1 (`@redocly/cli` + `oasdiff` sur PR), Detekt + Compose rules (SARIF), tests unitaires + Robolectric UI + JaCoCo (`:domain`), Android Lint (SARIF), builds APK `mock` & `prod` (Debug + Release), `CI Gate` |
+| **Android Release** | `.github/workflows/release.yml` | Tags `v*.*.*`, manuel (`build_flavor`) | Tests + JaCoCo + Lint, APKs & AAB `prod`, signature optionnelle, `SHA256SUMS.txt`, GitHub Release, distribution optionnelle Firebase App Distribution & Google Play Internal |
+| **Security Scan** | `.github/workflows/security.yml` | `push` / `pull_request` (`main`), hebdo (lundi 06:00 UTC), manuel | Scan de secrets bloquant (Trivy), soumission du graphe Gradle (`dependency-submission`), scan vulnérabilités/misconfig (table + SARIF) |
+| **Nightly Instrumented** | `.github/workflows/nightly-instrumented.yml` | Quotidien 03:00 UTC, manuel | Tests instrumentés Compose sur émulateur Android 15 (API 35) |
+| **GitHub Pages** | `.github/workflows/static.yml` | `push` sur `main` (`site/**`, `static.yml`), manuel | Déploiement du site de présentation `site/` sur `https://devdownin.github.io/kex-pocket/` |
+| **Dependabot** | `.github/dependabot.yml` | Hebdo (lundi 07:00 Europe/Paris) | PRs de mise à jour `gradle` (groupes AndroidX & Kotlin) et `github-actions` |
+
+## Branch Protection recommandée sur `main`
+
+Dans **Settings → Branches → Branch protection rules (`main`)**, exiger :
+- **`CI Gate`** (agrégateur de tous les jobs CI)
+- **`Secret Scan (Trivy)`**
+
+## Secrets optionnels pour `release.yml`
+
+| Secret | Usage |
+| :--- | :--- |
+| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Signature automatique des APKs Release (`apksigner`) et de l'AAB (`jarsigner`) |
+| `FIREBASE_APP_ID`, `FIREBASE_CREDENTIAL_FILE_CONTENT` | Envoi automatique de l'APK `mock` QA vers Firebase App Distribution (`qa-testers`) |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Upload automatique de l'AAB `prod` signé sur la piste `internal` (`draft`) de Google Play |
+
+Sans ces secrets, `release.yml` continue de fonctionner proprement et publie les artefacts non signés avec `SHA256SUMS.txt`.
+
+## Commandes de vérification locales (JDK 17)
+
+```bash
+# Tests unitaires, Robolectric Compose UI et seuil de couverture JaCoCo (:domain)
+./gradlew :domain:check :domain:jacocoTestReport \
+  :core:designsystem:testDebugUnitTest \
+  :feature:actions:testDebugUnitTest \
+  :feature:supervision:testDebugUnitTest
+
+# Android Lint (HTML, XML, TXT et SARIF)
+./gradlew :app:lintMockDebug :app:lintProdDebug
+
+# Validation stricte OpenAPI 3.1
+npx --yes @redocly/cli@1.34.5 lint docs/api-contract.yaml
+```
+
+## Alertes Dependabot
+
+Consulter l'onglet **Security → Dependabot alerts** du dépôt pour traiter les alertes transitives (le job `dependency-submission` maintient le graphe Gradle à jour automatiquement).

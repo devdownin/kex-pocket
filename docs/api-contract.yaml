@@ -55,13 +55,13 @@ components:
       type: object
       properties:
         proposed_at: { type: string, format: date-time }
-        approved_at: { type: string, format: date-time, nullable: true }
-        executed_at: { type: string, format: date-time, nullable: true }
-        verified_at: { type: string, format: date-time, nullable: true }
-        failed_at: { type: string, format: date-time, nullable: true }
-        failure_reason: { type: string, nullable: true }
-        actor_name: { type: string, nullable: true }
-        idempotency_key: { type: string, nullable: true }
+        approved_at: { type: [string, 'null'], format: date-time }
+        executed_at: { type: [string, 'null'], format: date-time }
+        verified_at: { type: [string, 'null'], format: date-time }
+        failed_at: { type: [string, 'null'], format: date-time }
+        failure_reason: { type: [string, 'null'] }
+        actor_name: { type: [string, 'null'] }
+        idempotency_key: { type: [string, 'null'] }
 
     CurrentAgentFocus:
       type: object
@@ -74,7 +74,7 @@ components:
         latest_conclusion: { type: string }
         next_step: { type: string }
         progress_percent: { type: integer, minimum: 0, maximum: 100 }
-        investigation_id: { type: string, nullable: true }
+        investigation_id: { type: [string, 'null'] }
 
     OverviewResponse:
       type: object
@@ -94,7 +94,7 @@ components:
     ActionDecisionRequest:
       type: object
       properties:
-        reason: { type: string, nullable: true }
+        reason: { type: [string, 'null'] }
         biometric_verified: { type: boolean }
 
     InvestigationRequest:
@@ -102,8 +102,8 @@ components:
       required: [objective]
       properties:
         objective: { type: string }
-        incident_id: { type: string, nullable: true }
-        skill_hint: { type: string, nullable: true }
+        incident_id: { type: [string, 'null'] }
+        skill_hint: { type: [string, 'null'] }
 
     PushTokenRequest:
       type: object

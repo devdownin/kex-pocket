@@ -1,0 +1,10 @@
+extends:
+  - minimal
+
+rules:
+  struct: error
+  no-unresolved-refs: error
+  no-path-trailing-slash: error
+  path-parameters-defined: error
+  no-unused-components: warn
+  operation-operationId: warn
