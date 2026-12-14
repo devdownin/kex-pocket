@@ -4,8 +4,10 @@ info:
   version: 1.0.0
   description: >
     Contrat d'API versionné pour le client Android natif Kex-anHarness (com.kex.pocket).
-    Couvre la supervision temps réel, les incidents, le dialogue structuré avec l'agent,
-    les investigations, la gouvernance des actions et les notifications push.
+    Couvre la supervision temps réel, les incidents, les investigations, la gouvernance des
+    actions et les notifications push (/mobile/v1). Le dialogue temps réel avec les agents IA
+    et le suivi détaillé des tâches s'appuient en complément sur le protocole A2A (JSON-RPC 2.0
+    + SSE + /.well-known/agent.json) documenté dans docs/integration-kex-anharness.md.
 servers:
   - url: https://api.kex-anharness.internal/mobile/v1
     description: Production Mobile API Gateway

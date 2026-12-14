@@ -1,11 +1,15 @@
 package com.kex.pocket.core.network
 
+import com.kex.pocket.core.model.ConnectionState
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.SseEvent
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,6 +20,24 @@ import okhttp3.sse.EventSources
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class KexBackendConfig(
+    val apiBaseUrl: String,
+    val a2aBaseUrl: String,
+    val defaultTenantId: String = "tenant-default"
+)
+
+@Singleton
+class RuntimeNetworkContext @Inject constructor() {
+    @Volatile
+    var environment: KexEnvironment = KexEnvironment.PROD_EU_WEST
+
+    @Volatile
+    var tenantId: String = "tenant-default"
+
+    @Volatile
+    var accessToken: String? = null
+}
 
 class EnvironmentHeaderInterceptor(
     private val environmentProvider: () -> KexEnvironment,
@@ -58,11 +80,13 @@ class SseEventClient @Inject constructor(
 ) {
     fun streamEvents(
         url: String,
-        initialLastEventId: String? = null
+        initialLastEventId: String? = null,
+        onConnectionStateChanged: (ConnectionState) -> Unit = {}
     ): Flow<SseEvent> = callbackFlow {
         var lastEventId: String? = initialLastEventId
         var attempt = 0
         var activeSource: EventSource? = null
+        var reconnectJob: Job? = null
         val factory = EventSources.createFactory(
             okHttpClient.newBuilder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -80,6 +104,7 @@ class SseEventClient @Inject constructor(
                 object : EventSourceListener() {
                     override fun onOpen(eventSource: EventSource, response: Response) {
                         attempt = 0
+                        onConnectionStateChanged(ConnectionState.LIVE)
                     }
 
                     override fun onEvent(
@@ -102,7 +127,16 @@ class SseEventClient @Inject constructor(
                     }
 
                     override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                        attempt = (attempt + 1).coerceAtMost(5)
+                        onConnectionStateChanged(ConnectionState.RECONNECTING)
+                        val currentAttempt = attempt
+                        attempt = (attempt + 1).coerceAtMost(MAX_BACKOFF_ATTEMPT)
+                        reconnectJob?.cancel()
+                        reconnectJob = launch {
+                            backoffDelayMs(currentAttempt)
+                            if (isActive) {
+                                connect()
+                            }
+                        }
                     }
                 }
             )
@@ -110,13 +144,21 @@ class SseEventClient @Inject constructor(
 
         connect()
         awaitClose {
+            reconnectJob?.cancel()
             activeSource?.cancel()
+            onConnectionStateChanged(ConnectionState.OFFLINE)
         }
     }
 
     suspend fun backoffDelayMs(attempt: Int): Long {
-        val ms = (1_000L shl attempt.coerceIn(0, 5)).coerceAtMost(30_000L)
+        val ms = (BASE_BACKOFF_MS shl attempt.coerceIn(0, MAX_BACKOFF_ATTEMPT)).coerceAtMost(MAX_BACKOFF_MS)
         delay(ms)
         return ms
+    }
+
+    companion object {
+        private const val BASE_BACKOFF_MS = 1_000L
+        private const val MAX_BACKOFF_MS = 30_000L
+        private const val MAX_BACKOFF_ATTEMPT = 5
     }
 }

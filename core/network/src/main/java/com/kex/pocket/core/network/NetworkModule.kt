@@ -1,6 +1,5 @@
 package com.kex.pocket.core.network
 
-import com.kex.pocket.core.model.KexEnvironment
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -18,6 +17,13 @@ import javax.inject.Singleton
 object NetworkModule {
     @Provides
     @Singleton
+    fun provideBackendConfig(): KexBackendConfig = KexBackendConfig(
+        apiBaseUrl = BuildConfig.KEX_API_BASE_URL,
+        a2aBaseUrl = BuildConfig.KEX_A2A_BASE_URL
+    )
+
+    @Provides
+    @Singleton
     fun provideJson(): Json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -26,17 +32,27 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    fun provideOkHttpClient(runtimeContext: RuntimeNetworkContext): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
-        .addInterceptor(EnvironmentHeaderInterceptor({ KexEnvironment.PROD_EU_WEST }, { "tenant-default" }))
+        .addInterceptor(
+            EnvironmentHeaderInterceptor(
+                environmentProvider = { runtimeContext.environment },
+                tenantIdProvider = { runtimeContext.tenantId }
+            )
+        )
+        .addInterceptor(AuthTokenInterceptor { runtimeContext.accessToken })
         .addInterceptor(SensitiveDataRedactingLogger())
         .build()
 
     @Provides
     @Singleton
-    fun provideRetrofit(okHttpClient: OkHttpClient, json: Json): Retrofit = Retrofit.Builder()
-        .baseUrl("https://api.kex-anharness.internal/")
+    fun provideRetrofit(
+        okHttpClient: OkHttpClient,
+        json: Json,
+        config: KexBackendConfig
+    ): Retrofit = Retrofit.Builder()
+        .baseUrl(config.apiBaseUrl)
         .client(okHttpClient)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
