@@ -373,11 +373,11 @@
           </div>
           <div class="card">
             <span class="card-tag">Flavor prod · com.kex.pocket</span>
-            <h3>Production /mobile/v1</h3>
+            <h3>Production hybride /mobile/v1 + A2A</h3>
             <p>
-              Connecté au backend via Retrofit + OkHttp SSE + cache Room horodaté
-              (<code>CachedSnapshotEntity</code>) avec repli propre sur le cache local en cas de
-              perte réseau.
+              Combine Retrofit + OkHttp SSE (reconnexion exponentielle) + cache Room horodaté sur
+              <code>/mobile/v1</code> avec un <strong>client A2A natif</strong> (<code>/.well-known/agent.json</code>,
+              <code>message/stream</code>, <code>tasks/get</code>) pour le dialogue agent et les investigations.
             </p>
           </div>
         </div>
@@ -388,11 +388,12 @@
     <section id="api">
       <div class="container">
         <div class="section-header">
-          <div class="section-kicker">OpenAPI 3.1.0 · /mobile/v1</div>
-          <h2>Contrat d'API versionné (13 endpoints)</h2>
+          <div class="section-kicker">OpenAPI 3.1.0 · /mobile/v1 + A2A JSON-RPC 2.0</div>
+          <h2>Contrat d'API versionné (13 endpoints) &amp; A2A</h2>
           <p>
-            Authentification Bearer JWT (OAuth2 / PKCE) et en-têtes structurés
-            <code>X-Environment</code>, <code>X-Tenant-Id</code> et <code>Idempotency-Key</code>.
+            Authentification Bearer JWT (OAuth2 / PKCE), en-têtes <code>X-Environment</code>,
+            <code>X-Tenant-Id</code> et <code>Idempotency-Key</code>, complétés par le client A2A
+            natif pour le streaming agent et les tâches.
           </p>
         </div>
 
@@ -403,14 +404,24 @@
             <button class="filter-btn" type="button" data-filter="post">POST (6)</button>
             <button class="filter-btn" type="button" data-filter="sse">SSE (1)</button>
           </div>
-          <a
-            class="btn btn-icon"
-            href="https://github.com/devdownin/kex-pocket/blob/main/docs/api-contract.yaml"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Ouvrir docs/api-contract.yaml
-          </a>
+          <div class="filter-group">
+            <a
+              class="btn btn-icon"
+              href="https://github.com/devdownin/kex-pocket/blob/main/docs/integration-kex-anharness.md"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Guide intégration A2A
+            </a>
+            <a
+              class="btn btn-icon"
+              href="https://github.com/devdownin/kex-pocket/blob/main/docs/api-contract.yaml"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Ouvrir docs/api-contract.yaml
+            </a>
+          </div>
         </div>
 
         <div class="table-wrap">
@@ -547,13 +558,13 @@
 
           <article class="card">
             <span class="card-tag">GitHub Actions</span>
-            <h3>CI/CD &amp; Sécurité</h3>
+            <h3>CI/CD, Qualité &amp; Sécurité</h3>
             <ul class="clean-list">
-              <li><span>ci.yml</span><code class="mono">Tests, Lint, APKs</code></li>
-              <li><span>release.yml</span><code class="mono">Tags v*, AAB, Sign</code></li>
-              <li><span>security.yml</span><code class="mono">Trivy Secrets/CVE</code></li>
-              <li><span>dependabot.yml</span><code class="mono">Gradle + Actions</code></li>
-              <li><span>static.yml</span><code class="mono">GitHub Pages</code></li>
+              <li><span>ci.yml</span><code class="mono">Detekt, JaCoCo, Lint SARIF</code></li>
+              <li><span>release.yml</span><code class="mono">Tags v*, AAB, Firebase/Play</code></li>
+              <li><span>security.yml</span><code class="mono">Trivy SARIF + Dep Graph</code></li>
+              <li><span>nightly-instrumented.yml</span><code class="mono">Émulateur API 35</code></li>
+              <li><span>dependabot.yml &amp; static.yml</span><code class="mono">Deps + Pages</code></li>
             </ul>
           </article>
         </div>
@@ -575,21 +586,27 @@
         <div class="code-grid">
           <div class="code-card">
             <div class="code-head">
-              <span>1. Cloner &amp; compiler l'APK Mock Debug</span>
+              <span>1. Cloner &amp; compiler (Mock ou Prod REST+A2A)</span>
               <button class="copy-btn" type="button" data-copy="cmd-build">Copier</button>
             </div>
             <pre><code id="cmd-build">git clone https://github.com/devdownin/kex-pocket.git
 cd kex-pocket
-./gradlew :app:assembleMockDebug</code></pre>
+./gradlew :app:assembleMockDebug
+./gradlew :app:assembleProdDebug \
+  -PkexApiBaseUrl=https://api.votre-domaine.tld/ \
+  -PkexA2aBaseUrl=https://a2a.votre-domaine.tld/</code></pre>
           </div>
 
           <div class="code-card">
             <div class="code-head">
-              <span>2. Lancer les tests unitaires &amp; Android Lint</span>
+              <span>2. Tests (Domaine/JaCoCo, A2A, Robolectric) &amp; Lint</span>
               <button class="copy-btn" type="button" data-copy="cmd-test">Copier</button>
             </div>
-            <pre><code id="cmd-test">./gradlew :domain:test testDebugUnitTest \
-  testMockDebugUnitTest testProdDebugUnitTest \
+            <pre><code id="cmd-test">./gradlew :domain:check :domain:jacocoTestReport \
+  :core:network:testDebugUnitTest \
+  :core:designsystem:testDebugUnitTest \
+  :feature:actions:testDebugUnitTest \
+  :feature:supervision:testDebugUnitTest \
   :app:lintMockDebug :app:lintProdDebug</code></pre>
           </div>
         </div>
@@ -607,6 +624,8 @@ cd kex-pocket
         <a href="https://github.com/devdownin/kex-pocket/actions" target="_blank" rel="noopener noreferrer">Actions CI</a>
         <a href="https://github.com/devdownin/kex-pocket/releases" target="_blank" rel="noopener noreferrer">Releases</a>
         <a href="https://github.com/devdownin/kex-pocket/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer">Architecture</a>
+        <a href="https://github.com/devdownin/kex-pocket/blob/main/docs/integration-kex-anharness.md" target="_blank" rel="noopener noreferrer">Intégration A2A</a>
+        <a href="https://github.com/devdownin/kex-pocket/blob/main/docs/ci-cd.md" target="_blank" rel="noopener noreferrer">CI/CD</a>
         <a href="https://github.com/devdownin/kex-pocket/blob/main/docs/api-contract.yaml" target="_blank" rel="noopener noreferrer">OpenAPI</a>
         <a href="https://github.com/devdownin/kex-pocket/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licence</a>
       </div>
