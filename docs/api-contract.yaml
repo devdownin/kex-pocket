@@ -1,0 +1,311 @@
+openapi: 3.1.0
+info:
+  title: Kex-anHarness Mobile API
+  version: 1.0.0
+  description: >
+    Contrat d'API versionné pour le client Android natif Kex-anHarness (com.kex.pocket).
+    Couvre la supervision temps réel, les incidents, le dialogue structuré avec l'agent,
+    les investigations, la gouvernance des actions et les notifications push.
+servers:
+  - url: https://api.kex-anharness.internal/mobile/v1
+    description: Production Mobile API Gateway
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token OAuth2 / OIDC obtenu via Authorization Code + PKCE.
+
+  parameters:
+    EnvironmentHeader:
+      name: X-Environment
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [PROD-EU-WEST, RECETTE, DEV]
+    TenantHeader:
+      name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    EpistemicType:
+      type: string
+      enum: [OBSERVATION, HYPOTHESIS, DIAGNOSTIC, RECOMMENDATION, EXECUTED, VERIFIED]
+
+    AgentState:
+      type: string
+      enum: [ACTIVE, INVESTIGATING, WAITING_APPROVAL, PAUSED, ERROR]
+
+    ActionLifecycleSteps:
+      type: object
+      properties:
+        proposed_at: { type: string, format: date-time }
+        approved_at: { type: string, format: date-time, nullable: true }
+        executed_at: { type: string, format: date-time, nullable: true }
+        verified_at: { type: string, format: date-time, nullable: true }
+        failed_at: { type: string, format: date-time, nullable: true }
+        failure_reason: { type: string, nullable: true }
+        actor_name: { type: string, nullable: true }
+        idempotency_key: { type: string, nullable: true }
+
+    CurrentAgentFocus:
+      type: object
+      required: [agent_id, state, title, objective, progress_percent]
+      properties:
+        agent_id: { type: string }
+        state: { $ref: '#/components/schemas/AgentState' }
+        title: { type: string }
+        objective: { type: string }
+        latest_conclusion: { type: string }
+        next_step: { type: string }
+        progress_percent: { type: integer, minimum: 0, maximum: 100 }
+        investigation_id: { type: string, nullable: true }
+
+    OverviewResponse:
+      type: object
+      required: [health_score, health_status, server_timestamp, current_agent_focus]
+      properties:
+        health_score: { type: integer, minimum: 0, maximum: 100 }
+        health_status: { type: string, enum: [HEALTHY, DEGRADED, CRITICAL, INDETERMINATE] }
+        healthy_apps: { type: integer }
+        total_apps: { type: integer }
+        active_agents: { type: integer }
+        total_agents: { type: integer }
+        open_incidents: { type: integer }
+        pending_approvals: { type: integer }
+        current_agent_focus: { $ref: '#/components/schemas/CurrentAgentFocus' }
+        server_timestamp: { type: string, format: date-time }
+
+    ActionDecisionRequest:
+      type: object
+      properties:
+        reason: { type: string, nullable: true }
+        biometric_verified: { type: boolean }
+
+    InvestigationRequest:
+      type: object
+      required: [objective]
+      properties:
+        objective: { type: string }
+        incident_id: { type: string, nullable: true }
+        skill_hint: { type: string, nullable: true }
+
+    PushTokenRequest:
+      type: object
+      required: [fcm_token, platform]
+      properties:
+        fcm_token: { type: string }
+        platform: { type: string, enum: [ANDROID] }
+
+    ApiError:
+      type: object
+      required: [code, message, timestamp]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        timestamp: { type: string, format: date-time }
+
+paths:
+  /overview:
+    get:
+      summary: Synthèse de supervision du cockpit
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - $ref: '#/components/parameters/TenantHeader'
+      responses:
+        '200':
+          description: État de santé global et focus agent courant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OverviewResponse' }
+
+  /agents:
+    get:
+      summary: Liste et état des agents
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - $ref: '#/components/parameters/TenantHeader'
+      responses:
+        '200': { description: Liste paginée des agents }
+
+  /agents/{id}/pause:
+    post:
+      summary: Suspendre un agent (soumis à RBAC)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200': { description: Agent suspendu }
+
+  /agents/{id}/resume:
+    post:
+      summary: Reprendre un agent (soumis à RBAC)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200': { description: Agent repris }
+
+  /incidents:
+    get:
+      summary: Liste filtrable des incidents
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - name: severity
+          in: query
+          schema: { type: string, enum: [P1, P2, P3, P4] }
+        - name: status
+          in: query
+          schema: { type: string, enum: [OPEN, INVESTIGATING, MITIGATED, RESOLVED] }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: Liste paginée d'incidents }
+
+  /incidents/{id}:
+    get:
+      summary: Détail, topologie, preuves MCP et chronologie épistémique d'un incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/EnvironmentHeader'
+      responses:
+        '200': { description: Détail complet de l'incident }
+
+  /tasks:
+    get:
+      summary: Liste des investigations et tâches
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: Liste des investigations }
+
+  /tasks/{id}:
+    get:
+      summary: Détail et progression étape par étape d'une investigation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/EnvironmentHeader'
+      responses:
+        '200': { description: Détail d'investigation }
+
+  /investigations:
+    post:
+      summary: Demander une nouvelle investigation à l'agent
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvestigationRequest' }
+      responses:
+        '202': { description: Investigation acceptée }
+
+  /events:
+    get:
+      summary: Flux temps réel SSE (reprise via Last-Event-ID)
+      parameters:
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Flux Server-Sent Events (text/event-stream)
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /actions/{id}/approve:
+    post:
+      summary: Approuver une recommandation d'action (RBAC + idempotence)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionDecisionRequest' }
+      responses:
+        '200':
+          description: Action mise à jour avec lifecycle_steps
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionLifecycleSteps' }
+
+  /actions/{id}/reject:
+    post:
+      summary: Refuser une recommandation d'action
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/EnvironmentHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActionDecisionRequest' }
+      responses:
+        '200': { description: Action refusée et journalisée }
+
+  /devices/{id}/push-token:
+    post:
+      summary: Enregistrer ou renouveler le token FCM
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushTokenRequest' }
+      responses:
+        '204': { description: Token enregistré }
