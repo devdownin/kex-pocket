@@ -1,0 +1,340 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'release/**'
+  pull_request:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  wrapper-validation:
+    name: Validate Gradle Wrapper
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Gradle Wrapper JAR
+        uses: gradle/actions/wrapper-validation@v4
+
+  contract-and-config:
+    name: Validate YAML & OpenAPI Contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate YAML files and OpenAPI $ref integrity
+        run: |
+          python3 -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
+          python3 - <<'PY'
+          import glob
+          import sys
+          import yaml
+
+          yaml_files = sorted(
+              glob.glob(".github/workflows/*.yml")
+              + glob.glob(".github/workflows/*.yaml")
+              + [".github/dependabot.yml", "docs/api-contract.yaml"]
+          )
+
+          parsed = {}
+          for path in yaml_files:
+              with open(path, "r", encoding="utf-8") as fh:
+                  data = yaml.safe_load(fh)
+              if data is None:
+                  raise SystemExit(f"Empty YAML document: {path}")
+              parsed[path] = data
+              print(f"OK YAML: {path}")
+
+          contract = parsed["docs/api-contract.yaml"]
+          for key in ("openapi", "info", "paths"):
+              if key not in contract:
+                  raise SystemExit(f"docs/api-contract.yaml missing required root key: {key}")
+
+          def resolve_pointer(doc, ref):
+              if not ref.startswith("#/"):
+                  return
+              current = doc
+              for part in ref[2:].split("/"):
+                  part = part.replace("~1", "/").replace("~0", "~")
+                  if not isinstance(current, dict) or part not in current:
+                      raise SystemExit(f"Unresolved $ref in docs/api-contract.yaml: {ref}")
+                  current = current[part]
+
+          def walk(node):
+              if isinstance(node, dict):
+                  if "$ref" in node and isinstance(node["$ref"], str):
+                      resolve_pointer(contract, node["$ref"])
+                  for v in node.values():
+                      walk(v)
+              elif isinstance(node, list):
+                  for item in node:
+                      walk(item)
+
+          walk(contract)
+          print(
+              f"OK OpenAPI {contract['openapi']}: "
+              f"{len(contract['paths'])} paths, all internal $ref pointers resolved."
+          )
+          PY
+
+  unit-tests:
+    name: Unit Tests
+    needs: [wrapper-validation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+          chmod +x gradlew
+
+      - name: Run all unit tests
+        run: |
+          ./gradlew :domain:test testDebugUnitTest testMockDebugUnitTest testProdDebugUnitTest --stacktrace --continue
+
+      - name: Publish unit test summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          files = sorted(glob.glob("**/build/test-results/**/TEST-*.xml", recursive=True))
+          total_tests = total_fail = total_err = total_skip = 0
+          rows = []
+
+          for path in files:
+              root = ET.parse(path).getroot()
+              suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+              for s in suites:
+                  name = s.attrib.get("name", os.path.basename(path))
+                  tests = int(s.attrib.get("tests", 0))
+                  failures = int(s.attrib.get("failures", 0))
+                  errors = int(s.attrib.get("errors", 0))
+                  skipped = int(s.attrib.get("skipped", 0))
+                  time_s = s.attrib.get("time", "0")
+                  total_tests += tests
+                  total_fail += failures
+                  total_err += errors
+                  total_skip += skipped
+                  status = "PASS" if (failures == 0 and errors == 0) else "FAIL"
+                  rows.append(f"| `{name}` | {status} | {tests} | {failures} | {errors} | {skipped} | {time_s}s |")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as out:
+                  out.write("## Unit Test Results\n\n")
+                  out.write(
+                      f"**Total**: {total_tests} tests · "
+                      f"{total_fail} failures · {total_err} errors · {total_skip} skipped\n\n"
+                  )
+                  if rows:
+                      out.write("| Suite | Status | Tests | Failures | Errors | Skipped | Time |\n")
+                      out.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n")
+                      out.write("\n".join(rows) + "\n")
+          PY
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            **/build/test-results/**/*.xml
+            **/build/reports/tests/**
+          retention-days: 14
+          if-no-files-found: warn
+
+  android-lint:
+    name: Android Lint
+    needs: [wrapper-validation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+          chmod +x gradlew
+
+      - name: Run Android Lint (mock & prod)
+        run: ./gradlew :app:lintMockDebug :app:lintProdDebug --stacktrace
+
+      - name: Publish lint summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          files = sorted(glob.glob("app/build/reports/lint-results-*.xml"))
+          rows = []
+          for path in files:
+              root = ET.parse(path).getroot()
+              issues = root.findall("issue")
+              fatal = sum(1 for i in issues if i.attrib.get("severity") == "Fatal")
+              errors = sum(1 for i in issues if i.attrib.get("severity") == "Error")
+              warnings = sum(1 for i in issues if i.attrib.get("severity") == "Warning")
+              rows.append(f"| `{os.path.basename(path)}` | {fatal} | {errors} | {warnings} |")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as out:
+                  out.write("## Android Lint Summary\n\n")
+                  if rows:
+                      out.write("| Report | Fatal | Errors | Warnings |\n")
+                      out.write("| :--- | :---: | :---: | :---: |\n")
+                      out.write("\n".join(rows) + "\n")
+                  else:
+                      out.write("No lint XML reports found.\n")
+          PY
+
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint-reports
+          path: |
+            app/build/reports/lint-results-*.html
+            app/build/reports/lint-results-*.xml
+            app/build/reports/lint-results-*.txt
+          retention-days: 14
+          if-no-files-found: warn
+
+  build-apks:
+    name: Build APKs (${{ matrix.flavor }})
+    needs: [wrapper-validation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [mock, prod]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+          chmod +x gradlew
+
+      - name: Assemble Debug & Release APKs (${{ matrix.flavor }})
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          FLAVOR_CAP="$(tr '[:lower:]' '[:upper:]' <<< "${FLAVOR:0:1}")${FLAVOR:1}"
+          ./gradlew ":app:assemble${FLAVOR_CAP}Debug" ":app:assemble${FLAVOR_CAP}Release" --stacktrace
+
+      - name: Publish APK checksums
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          {
+            echo "## Built APKs (${FLAVOR})"
+            echo ""
+            echo "| File | Size | SHA-256 |"
+            echo "| :--- | :---: | :--- |"
+            while IFS= read -r apk; do
+              size=$(du -h "$apk" | cut -f1)
+              sha=$(sha256sum "$apk" | cut -d' ' -f1)
+              echo "| \`$(basename "$apk")\` | ${size} | \`${sha}\` |"
+            done < <(find "app/build/outputs/apk/${FLAVOR}" -type f -name "*.apk" | sort)
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APKs (${{ matrix.flavor }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: apks-${{ matrix.flavor }}
+          path: app/build/outputs/apk/${{ matrix.flavor }}/**/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  ci-gate:
+    name: CI Gate
+    needs:
+      - wrapper-validation
+      - contract-and-config
+      - unit-tests
+      - android-lint
+      - build-apks
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required CI jobs succeeded
+        env:
+          WRAPPER_RESULT: ${{ needs.wrapper-validation.result }}
+          CONTRACT_RESULT: ${{ needs.contract-and-config.result }}
+          TESTS_RESULT: ${{ needs.unit-tests.result }}
+          LINT_RESULT: ${{ needs.android-lint.result }}
+          BUILD_RESULT: ${{ needs.build-apks.result }}
+        run: |
+          echo "wrapper-validation:  $WRAPPER_RESULT"
+          echo "contract-and-config: $CONTRACT_RESULT"
+          echo "unit-tests:          $TESTS_RESULT"
+          echo "android-lint:        $LINT_RESULT"
+          echo "build-apks:          $BUILD_RESULT"
+          for r in "$WRAPPER_RESULT" "$CONTRACT_RESULT" "$TESTS_RESULT" "$LINT_RESULT" "$BUILD_RESULT"; do
+            if [ "$r" != "success" ]; then
+              echo "::error::One or more required CI jobs did not succeed."
+              exit 1
+            fi
+          done

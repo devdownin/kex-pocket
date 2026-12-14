@@ -1,0 +1,181 @@
+name: Android Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      build_flavor:
+        description: 'Flavors to build and package'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - prod
+          - mock
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & Package Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Gradle Wrapper JAR
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+          chmod +x gradlew
+
+      - name: Run full test suite & Android Lint
+        run: |
+          ./gradlew :domain:test testDebugUnitTest testMockDebugUnitTest testProdDebugUnitTest :app:lintProdDebug --stacktrace
+
+      - name: Build release & debug artifacts
+        env:
+          BUILD_FLAVOR: ${{ github.event.inputs.build_flavor || 'both' }}
+        run: |
+          case "$BUILD_FLAVOR" in
+            prod)
+              ./gradlew :app:assembleProdDebug :app:assembleProdRelease :app:bundleProdRelease --stacktrace
+              ;;
+            mock)
+              ./gradlew :app:assembleMockDebug :app:assembleMockRelease --stacktrace
+              ;;
+            both)
+              ./gradlew :app:assembleMockDebug :app:assembleProdDebug :app:assembleMockRelease :app:assembleProdRelease :app:bundleProdRelease --stacktrace
+              ;;
+            *)
+              echo "Unsupported build_flavor: $BUILD_FLAVOR"
+              exit 1
+              ;;
+          esac
+
+      - name: Package & optionally sign release artifacts
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p dist
+          VERSION_TAG="${GITHUB_REF_NAME:-manual}"
+
+          # Always collect debug APKs for QA/testing
+          for apk in app/build/outputs/apk/*/debug/*.apk; do
+            [ -f "$apk" ] && cp "$apk" "dist/$(basename "$apk" .apk)-${VERSION_TAG}.apk"
+          done
+
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "Signing release artifacts with configured Android keystore..."
+            KEYSTORE_PATH="$(mktemp /tmp/kex-release-XXXXXX.jks)"
+            echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+
+            BUILD_TOOLS_DIR="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+            ZIPALIGN="$BUILD_TOOLS_DIR/zipalign"
+            APKSIGNER="$BUILD_TOOLS_DIR/apksigner"
+
+            for apk in app/build/outputs/apk/*/release/*.apk; do
+              [ -f "$apk" ] || continue
+              base="$(basename "$apk" .apk | sed 's/-unsigned$//')"
+              aligned="/tmp/${base}-aligned.apk"
+              out="dist/${base}-${VERSION_TAG}.apk"
+              "$ZIPALIGN" -f -p 4 "$apk" "$aligned"
+              "$APKSIGNER" sign \
+                --ks "$KEYSTORE_PATH" \
+                --ks-pass "pass:${KEYSTORE_PASS}" \
+                --ks-key-alias "$KEY_ALIAS" \
+                --key-pass "pass:${KEY_PASS}" \
+                --out "$out" \
+                "$aligned"
+              "$APKSIGNER" verify "$out"
+              rm -f "$aligned"
+            done
+
+            for aab in app/build/outputs/bundle/prodRelease/*.aab; do
+              [ -f "$aab" ] || continue
+              base="$(basename "$aab" .aab)"
+              out="dist/${base}-${VERSION_TAG}.aab"
+              cp "$aab" "$out"
+              jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+                -keystore "$KEYSTORE_PATH" \
+                -storepass "$KEYSTORE_PASS" \
+                -keypass "$KEY_PASS" \
+                "$out" "$KEY_ALIAS"
+            done
+
+            echo "Release artifacts were **signed** using the repository Android keystore." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No Android signing secrets configured; packaging unsigned release artifacts."
+            for apk in app/build/outputs/apk/*/release/*.apk; do
+              [ -f "$apk" ] && cp "$apk" "dist/$(basename "$apk" .apk)-${VERSION_TAG}.apk"
+            done
+            for aab in app/build/outputs/bundle/prodRelease/*.aab; do
+              [ -f "$aab" ] && cp "$aab" "dist/$(basename "$aab" .aab)-${VERSION_TAG}.aab"
+            done
+            {
+              echo "> [!NOTE]"
+              echo "> Release artifacts are **unsigned** because \`ANDROID_KEYSTORE_BASE64\`, \`ANDROID_KEYSTORE_PASSWORD\`, \`ANDROID_KEY_ALIAS\`, and \`ANDROID_KEY_PASSWORD\` secrets are not configured."
+              echo ""
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+
+          {
+            echo "## Release Artifacts (\`${VERSION_TAG}\`)"
+            echo ""
+            echo "| Artifact | Size | SHA-256 |"
+            echo "| :--- | :---: | :--- |"
+            for f in dist/*; do
+              [ "$(basename "$f")" = "SHA256SUMS.txt" ] && continue
+              size=$(du -h "$f" | cut -f1)
+              sha=$(sha256sum "$f" | cut -d' ' -f1)
+              echo "| \`$(basename "$f")\` | ${size} | \`${sha}\` |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary keystore
+        if: always() && env.KEYSTORE_PATH != ''
+        run: rm -f "$KEYSTORE_PATH"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts-${{ github.ref_name }}
+          path: dist/**
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
