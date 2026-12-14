@@ -30,8 +30,9 @@ Sans ces secrets, `release.yml` continue de fonctionner proprement et publie les
 ## Commandes de vérification locales (JDK 17)
 
 ```bash
-# Tests unitaires, Robolectric Compose UI et seuil de couverture JaCoCo (:domain)
+# Tests unitaires (domaine + JaCoCo, A2A MockWebServer, Robolectric Compose UI, ViewModels)
 ./gradlew :domain:check :domain:jacocoTestReport \
+  :core:network:testDebugUnitTest \
   :core:designsystem:testDebugUnitTest \
   :feature:actions:testDebugUnitTest \
   :feature:supervision:testDebugUnitTest
@@ -42,6 +43,8 @@ Sans ces secrets, `release.yml` continue de fonctionner proprement et publie les
 # Validation stricte OpenAPI 3.1
 npx --yes @redocly/cli@1.34.5 lint docs/api-contract.yaml
 ```
+
+Pour la configuration des URLs backend (`-PkexApiBaseUrl`, `-PkexA2aBaseUrl`) et du protocole A2A, voir [docs/integration-kex-anharness.md](integration-kex-anharness.md).
 
 ## Alertes Dependabot
 

@@ -471,13 +471,13 @@
       deps: ':core:model, :core:database, :core:designsystem, :core:security, :domain, :data'
     },
     ':domain': {
-      layer: 'Pure Kotlin JVM (JDK 17)',
-      role: 'Règles métier pures testées unitairement : `FreshnessEvaluator` (seuil 120s), `SseEventDeduplicator` (`Last-Event-ID`), `ActionApprovalGuard` (RBAC, offline, biométrie, idempotence).',
+      layer: 'Pure Kotlin JVM (JDK 17 · JaCoCo ≥ 75%)',
+      role: 'Règles métier pures testées unitairement avec seuil JaCoCo : `FreshnessEvaluator` (seuil 120s), `SseEventDeduplicator` (`Last-Event-ID`), `ActionApprovalGuard` (RBAC, offline, biométrie, idempotence).',
       deps: ':core:model, kotlinx-coroutines-core'
     },
     ':data': {
-      layer: 'Data & Flavors (mock / prod)',
-      role: 'Repositories Hilt déclinés en flavor `mock` (`MockKexBackendEngine` réactif) et `prod` (Retrofit `/mobile/v1` + cache Room horodaté).',
+      layer: 'Data & Flavors (mock / prod hybride)',
+      role: 'Repositories Hilt : flavor `mock` (`MockKexBackendEngine`) et flavor `prod` hybride (`ProdSession/Supervision/Incident/Action/NotificationRepository` sur `/mobile/v1` + Room, `ProdAgentRepository` et `ProdInvestigationRepository` sur A2A).',
       deps: ':core:model, :core:network, :core:database, :core:security, :domain'
     },
     ':core:model': {
@@ -486,14 +486,14 @@
       deps: 'kotlinx-serialization-json, kotlinx-coroutines-core'
     },
     ':core:designsystem': {
-      layer: 'UI & Cosmic 3D',
-      role: '`KexTheme` (Dark/Light + `ReducedMotion`), shader GPU AGSL `RuntimeShader`, 5 composants Canvas 3D signature et 14 composants opérationnels Material 3.',
-      deps: ':core:model, Compose BOM, Material 3'
+      layer: 'UI, Cosmic 3D & Robolectric API 35',
+      role: '`KexTheme` (Dark/Light + `ReducedMotion`), shader GPU AGSL `RuntimeShader`, 5 composants Canvas 3D signature, 14 composants M3 et tests UI Compose Robolectric (API 35).',
+      deps: ':core:model, Compose BOM, Material 3, Robolectric'
     },
     ':core:network': {
-      layer: 'Networking',
-      role: 'Contrat Retrofit `KexMobileApi`, intercepteurs `X-Environment`, Auth, `Idempotency-Key`, `SensitiveDataRedactingLogger` et client SSE OkHttp.',
-      deps: ':core:model, OkHttp, OkHttp-SSE, Retrofit'
+      layer: 'Networking (REST/SSE + A2A Protocol)',
+      role: 'Contrat Retrofit `KexMobileApi`, URLs `BuildConfig` (`-PkexApiBaseUrl`, `-PkexA2aBaseUrl`), `RuntimeNetworkContext`, `AuthTokenInterceptor`, `SseEventClient` (backoff 1s–30s) et client A2A natif (`A2aClient`, `A2aEpistemicMapper`, tests `MockWebServer`).',
+      deps: ':core:model, OkHttp, OkHttp-SSE, Retrofit, MockWebServer'
     },
     ':core:database': {
       layer: 'Persistence',
