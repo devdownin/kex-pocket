@@ -173,16 +173,21 @@ fun ActionsScreen(
                 Button(
                     onClick = {
                         val activity = context as? FragmentActivity
-                        if (pending.requiresBiometric && activity != null) {
-                            biometricAuthenticator.authenticate(
-                                activity = activity,
-                                title = "Validation ${pending.action.code}",
-                                subtitle = "${pending.action.environment.displayName} · ${pending.action.title}",
-                                onSuccess = { viewModel.confirmApproved(biometricVerified = true) },
-                                onError = { viewModel.dismissConfirmation() }
-                            )
+                        if (pending.requiresBiometric) {
+                            if (activity != null) {
+                                biometricAuthenticator.authenticate(
+                                    activity = activity,
+                                    title = "Validation ${pending.action.code}",
+                                    subtitle = "${pending.action.environment.displayName} · ${pending.action.title}",
+                                    onSuccess = { viewModel.confirmApproved(biometricVerified = true) },
+                                    onError = { viewModel.dismissConfirmation() },
+                                    allowFallbackWithoutBiometrics = !pending.action.environment.isProduction
+                                )
+                            } else {
+                                viewModel.dismissConfirmation()
+                            }
                         } else {
-                            viewModel.confirmApproved(biometricVerified = true)
+                            viewModel.confirmApproved(biometricVerified = false)
                         }
                     },
                     modifier = Modifier.heightIn(min = 48.dp),

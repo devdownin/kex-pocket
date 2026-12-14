@@ -27,13 +27,14 @@ import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Singleton
 class A2aClient @Inject constructor(
     private val okHttpClient: OkHttpClient,
+    @Named("sse") private val sseOkHttpClient: OkHttpClient,
     private val json: Json,
     private val config: KexBackendConfig
 ) {
@@ -62,10 +63,12 @@ class A2aClient @Inject constructor(
         contextId: String? = null,
         taskId: String? = null,
         metadata: Map<String, String> = emptyMap(),
+        idempotencyKey: String? = null,
         baseUrl: String = config.a2aBaseUrl
     ): Result<A2aTask> = executeTaskRpc(
         method = "message/send",
         params = buildMessageParams(prompt, contextId, taskId, metadata),
+        idempotencyKey = idempotencyKey,
         baseUrl = baseUrl
     )
 
@@ -96,6 +99,7 @@ class A2aClient @Inject constructor(
         contextId: String? = null,
         taskId: String? = null,
         metadata: Map<String, String> = emptyMap(),
+        idempotencyKey: String? = null,
         baseUrl: String = config.a2aBaseUrl
     ): Flow<A2aStreamEvent> = callbackFlow {
         val rpcRequest = A2aJsonRpcRequest(
@@ -104,20 +108,17 @@ class A2aClient @Inject constructor(
             params = buildMessageParams(prompt, contextId, taskId, metadata)
         )
         val payload = json.encodeToString(rpcRequest)
-        val request = Request.Builder()
+        val requestBuilder = Request.Builder()
             .url(baseUrl)
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .header("Accept", "text/event-stream")
-            .build()
+        if (!idempotencyKey.isNullOrBlank()) {
+            requestBuilder.header("Idempotency-Key", idempotencyKey)
+        }
 
-        val factory = EventSources.createFactory(
-            okHttpClient.newBuilder()
-                .readTimeout(0, TimeUnit.MILLISECONDS)
-                .build()
-        )
-
+        val factory = EventSources.createFactory(sseOkHttpClient)
         val source = factory.newEventSource(
-            request,
+            requestBuilder.build(),
             object : EventSourceListener() {
                 override fun onEvent(
                     eventSource: EventSource,
@@ -152,6 +153,7 @@ class A2aClient @Inject constructor(
     private suspend fun executeTaskRpc(
         method: String,
         params: JsonObject,
+        idempotencyKey: String? = null,
         baseUrl: String
     ): Result<A2aTask> = withContext(Dispatchers.IO) {
         runCatching {
@@ -160,13 +162,15 @@ class A2aClient @Inject constructor(
                 method = method,
                 params = params
             )
-            val request = Request.Builder()
+            val requestBuilder = Request.Builder()
                 .url(baseUrl)
                 .post(json.encodeToString(rpcRequest).toRequestBody(JSON_MEDIA_TYPE))
                 .header("Accept", "application/json")
-                .build()
+            if (!idempotencyKey.isNullOrBlank()) {
+                requestBuilder.header("Idempotency-Key", idempotencyKey)
+            }
 
-            okHttpClient.newCall(request).execute().use { response ->
+            okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw IOException("A2A $method HTTP ${response.code}")
                 }

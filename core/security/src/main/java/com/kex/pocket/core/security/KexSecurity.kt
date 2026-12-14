@@ -116,11 +116,15 @@ class BiometricAuthenticator @Inject constructor() {
         title: String,
         subtitle: String,
         onSuccess: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        allowFallbackWithoutBiometrics: Boolean = false
     ) {
         if (!canAuthenticate(activity)) {
-            // Clean fallback when running on an emulator without enrolled biometrics
-            onSuccess()
+            if (allowFallbackWithoutBiometrics) {
+                onSuccess()
+            } else {
+                onError("Authentification biométrique ou verrouillage fort requis sur cet appareil.")
+            }
             return
         }
 

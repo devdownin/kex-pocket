@@ -21,7 +21,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -50,19 +52,22 @@ class MainViewModel @Inject constructor(
 
     private val freshnessEvaluator = FreshnessEvaluator()
 
-    private val envBadges = sessionRepository.preferences.flatMapLatest { prefs ->
-        combine(
-            incidentRepository.observeIncidents(prefs.environment),
-            investigationRepository.observeInvestigations(prefs.environment),
-            actionRepository.observeActions(prefs.environment)
-        ) { incidents, investigations, actions ->
-            Triple(
-                incidents.count { (it.severity == IncidentSeverity.P1 || it.severity == IncidentSeverity.P2) && it.status != IncidentStatus.RESOLVED },
-                investigations.count { it.status == InvestigationStatus.RUNNING },
-                actions.count { it.lifecycle.isPendingDecision }
-            )
+    private val envBadges = sessionRepository.preferences
+        .map { it.environment }
+        .distinctUntilChanged()
+        .flatMapLatest { env ->
+            combine(
+                incidentRepository.observeIncidents(env),
+                investigationRepository.observeInvestigations(env),
+                actionRepository.observeActions(env)
+            ) { incidents, investigations, actions ->
+                Triple(
+                    incidents.count { (it.severity == IncidentSeverity.P1 || it.severity == IncidentSeverity.P2) && it.status != IncidentStatus.RESOLVED },
+                    investigations.count { it.status == InvestigationStatus.RUNNING },
+                    actions.count { it.lifecycle.isPendingDecision }
+                )
+            }
         }
-    }
 
     val state: StateFlow<AppChromeState> = combine(
         sessionRepository.preferences,

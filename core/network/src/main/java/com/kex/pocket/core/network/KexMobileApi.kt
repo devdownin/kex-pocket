@@ -1,7 +1,9 @@
 package com.kex.pocket.core.network
 
 import com.kex.pocket.core.model.ActionLifecycleSteps
+import com.kex.pocket.core.model.ActionProposal
 import com.kex.pocket.core.model.AgentSummary
+import com.kex.pocket.core.model.AuditEntry
 import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.Investigation
 import com.kex.pocket.core.model.OverviewSnapshot
@@ -56,14 +58,20 @@ interface KexMobileApi {
     suspend fun getIncidents(
         @Query("severity") severity: String? = null,
         @Query("status") status: String? = null,
-        @Query("q") query: String? = null
+        @Query("q") query: String? = null,
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int? = null
     ): List<Incident>
 
     @GET("mobile/v1/incidents/{id}")
     suspend fun getIncidentDetail(@Path("id") incidentId: String): Incident
 
     @GET("mobile/v1/tasks")
-    suspend fun getInvestigations(@Query("status") status: String? = null): List<Investigation>
+    suspend fun getInvestigations(
+        @Query("status") status: String? = null,
+        @Query("cursor") cursor: String? = null,
+        @Query("limit") limit: Int? = null
+    ): List<Investigation>
 
     @GET("mobile/v1/tasks/{id}")
     suspend fun getInvestigationDetail(@Path("id") taskId: String): Investigation
@@ -73,6 +81,12 @@ interface KexMobileApi {
         @Header("Idempotency-Key") idempotencyKey: String,
         @Body payload: CreateInvestigationPayload
     ): Investigation
+
+    @GET("mobile/v1/actions")
+    suspend fun getActions(): List<ActionProposal>
+
+    @GET("mobile/v1/audit")
+    suspend fun getAuditLog(@Query("limit") limit: Int? = null): List<AuditEntry>
 
     @POST("mobile/v1/actions/{id}/approve")
     suspend fun approveAction(
