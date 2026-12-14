@@ -83,6 +83,9 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_CREDENTIAL: ${{ secrets.FIREBASE_CREDENTIAL_FILE_CONTENT }}
+          PLAY_SA_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           mkdir -p dist
           VERSION_TAG="${GITHUB_REF_NAME:-manual}"
@@ -151,6 +154,16 @@ jobs:
           echo "signed=$SIGNED" >> "$GITHUB_OUTPUT"
           echo "mock_apk=$(ls dist/app-mock-debug-*.apk 2>/dev/null | head -n 1)" >> "$GITHUB_OUTPUT"
           echo "prod_aab=$(ls dist/app-prod-release-*.aab 2>/dev/null | head -n 1)" >> "$GITHUB_OUTPUT"
+          if [ -n "$FIREBASE_APP_ID" ] && [ -n "$FIREBASE_CREDENTIAL" ]; then
+            echo "has_firebase=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_firebase=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$PLAY_SA_JSON" ]; then
+            echo "has_play=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_play=false" >> "$GITHUB_OUTPUT"
+          fi
 
           (cd dist && sha256sum * > SHA256SUMS.txt)
 
@@ -190,8 +203,7 @@ jobs:
       - name: Distribute Mock QA APK to Firebase App Distribution (optional)
         if: >-
           steps.package.outputs.mock_apk != '' &&
-          secrets.FIREBASE_APP_ID != '' &&
-          secrets.FIREBASE_CREDENTIAL_FILE_CONTENT != ''
+          steps.package.outputs.has_firebase == 'true'
         uses: wzieba/Firebase-Distribution-Github-Action@v1
         with:
           appId: ${{ secrets.FIREBASE_APP_ID }}
@@ -204,7 +216,7 @@ jobs:
         if: >-
           steps.package.outputs.signed == 'true' &&
           steps.package.outputs.prod_aab != '' &&
-          secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != ''
+          steps.package.outputs.has_play == 'true'
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
@@ -216,8 +228,8 @@ jobs:
       - name: Record distribution status
         if: always()
         env:
-          HAS_FIREBASE: ${{ secrets.FIREBASE_APP_ID != '' && secrets.FIREBASE_CREDENTIAL_FILE_CONTENT != '' }}
-          HAS_PLAY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != '' }}
+          HAS_FIREBASE: ${{ steps.package.outputs.has_firebase }}
+          HAS_PLAY: ${{ steps.package.outputs.has_play }}
         run: |
           {
             echo ""

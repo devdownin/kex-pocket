@@ -84,6 +84,25 @@ class ActionsViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun `confirmApproved blocks submission when biometric required but not verified`() = runTest {
+        val session = FakeSessionRepo()
+        val repo = FakeActionRepo()
+        val vm = ActionsViewModel(session, repo, IdempotencyKeyGenerator())
+
+        val job = backgroundScope.launch { vm.state.collect() }
+        advanceUntilIdle()
+
+        vm.requestApprove(vm.state.value.pendingActions.first())
+        advanceUntilIdle()
+        vm.confirmApproved(biometricVerified = false)
+        advanceUntilIdle()
+
+        assertTrue(repo.approvedIds.isEmpty())
+        assertNotNull(vm.state.value.feedbackBanner)
+        job.cancel()
+    }
+
     private class FakeSessionRepo : KexSessionRepository {
         override val preferences = MutableStateFlow(UserPreferences())
         override val connectionState = MutableStateFlow(ConnectionState.LIVE)

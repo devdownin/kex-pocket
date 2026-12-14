@@ -23,6 +23,8 @@ interface KexSessionRepository {
     suspend fun setDarkTheme(darkTheme: Boolean)
     suspend fun setSimulatedOffline(offline: Boolean)
     suspend fun setUserRole(role: UserRole)
+    fun startForegroundSync() {}
+    fun stopForegroundSync() {}
 }
 
 interface SupervisionRepository {

@@ -47,6 +47,9 @@ interface SnapshotCacheDao {
 
     @Query("DELETE FROM cached_snapshots WHERE environmentCode = :envCode")
     suspend fun clearForEnvironment(envCode: String)
+
+    @Query("DELETE FROM cached_snapshots WHERE fetchedAtEpochMs < :cutoffEpochMs")
+    suspend fun purgeOlderThan(cutoffEpochMs: Long)
 }
 
 @Database(

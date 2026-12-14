@@ -17,8 +17,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -49,10 +52,14 @@ class ActionsViewModel @Inject constructor(
     private val guard = ActionApprovalGuard()
     private val confirmationFlow = MutableStateFlow<PendingApprovalConfirmation?>(null)
     private val feedbackFlow = MutableStateFlow<String?>(null)
+    private val inFlightActions = MutableStateFlow<Set<String>>(emptySet())
 
-    private val envActions = sessionRepository.preferences.flatMapLatest { prefs ->
-        actionRepository.observeActions(prefs.environment)
-    }
+    private val envActions = sessionRepository.preferences
+        .map { it.environment }
+        .distinctUntilChanged()
+        .flatMapLatest { env ->
+            actionRepository.observeActions(env)
+        }
 
     val state: StateFlow<ActionsUiState> = combine(
         envActions,
@@ -77,6 +84,9 @@ class ActionsViewModel @Inject constructor(
     )
 
     fun evaluateCanApprove(action: ActionProposal): Pair<Boolean, String?> {
+        if (action.id in inFlightActions.value) {
+            return false to "Soumission déjà en cours pour ${action.code}."
+        }
         return when (val result = guard.evaluate(action, state.value.connectionState, state.value.userRole)) {
             is ApprovalGuardResult.Allowed -> true to null
             is ApprovalGuardResult.Blocked -> false to result.reason
@@ -84,6 +94,10 @@ class ActionsViewModel @Inject constructor(
     }
 
     fun requestApprove(action: ActionProposal) {
+        if (action.id in inFlightActions.value) {
+            feedbackFlow.value = "Soumission déjà en cours pour ${action.code}."
+            return
+        }
         when (val result = guard.evaluate(action, state.value.connectionState, state.value.userRole)) {
             is ApprovalGuardResult.Blocked -> {
                 feedbackFlow.value = result.reason
@@ -105,28 +119,51 @@ class ActionsViewModel @Inject constructor(
 
     fun confirmApproved(biometricVerified: Boolean) {
         val pending = confirmationFlow.value ?: return
+        if (pending.requiresBiometric && !biometricVerified) {
+            feedbackFlow.value = "Validation biométrique obligatoire pour ${pending.action.code}."
+            confirmationFlow.value = null
+            return
+        }
+        if (pending.action.id in inFlightActions.value || !guard.markSubmitted(pending.idempotencyKey)) {
+            feedbackFlow.value = "Soumission en double bloquée (${pending.action.code})."
+            confirmationFlow.value = null
+            return
+        }
         confirmationFlow.value = null
+        inFlightActions.update { it + pending.action.id }
         viewModelScope.launch {
-            val res = actionRepository.approveAction(
-                actionId = pending.action.id,
-                idempotencyKey = pending.idempotencyKey,
-                biometricVerified = biometricVerified
-            )
-            feedbackFlow.value = res.fold(
-                onSuccess = { "Action ${pending.action.code} approuvée · Exécution et vérification en cours..." },
-                onFailure = { it.message ?: "Erreur lors de l'approbation." }
-            )
+            try {
+                val res = actionRepository.approveAction(
+                    actionId = pending.action.id,
+                    idempotencyKey = pending.idempotencyKey,
+                    biometricVerified = biometricVerified
+                )
+                feedbackFlow.value = res.fold(
+                    onSuccess = {
+                        "Action ${pending.action.code} approuvée · Exécution et vérification en cours..."
+                    },
+                    onFailure = { it.message ?: "Erreur lors de l'approbation." }
+                )
+            } finally {
+                inFlightActions.update { it - pending.action.id }
+            }
         }
     }
 
     fun reject(action: ActionProposal) {
+        if (action.id in inFlightActions.value) return
+        inFlightActions.update { it + action.id }
         viewModelScope.launch {
-            val key = idempotencyKeyGenerator.generate("reject-${action.id.lowercase()}")
-            val res = actionRepository.rejectAction(action.id, key, "Refusée depuis le cockpit mobile")
-            feedbackFlow.value = res.fold(
-                onSuccess = { "Action ${action.code} refusée et journalisée." },
-                onFailure = { it.message ?: "Erreur lors du refus." }
-            )
+            try {
+                val key = idempotencyKeyGenerator.generate("reject-${action.id.lowercase()}")
+                val res = actionRepository.rejectAction(action.id, key, "Refusée depuis le cockpit mobile")
+                feedbackFlow.value = res.fold(
+                    onSuccess = { "Action ${action.code} refusée et journalisée." },
+                    onFailure = { it.message ?: "Erreur lors du refus." }
+                )
+            } finally {
+                inFlightActions.update { it - action.id }
+            }
         }
     }
 

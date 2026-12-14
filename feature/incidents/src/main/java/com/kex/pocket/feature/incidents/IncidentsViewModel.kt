@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
@@ -49,9 +51,12 @@ class IncidentsViewModel @Inject constructor(
     private val filterFlow = MutableStateFlow(IncidentFilter.CRITICAL)
     private val selectedIdFlow = MutableStateFlow<String?>(null)
 
-    private val envIncidents = sessionRepository.preferences.flatMapLatest { prefs ->
-        incidentRepository.observeIncidents(prefs.environment)
-    }
+    private val envIncidents = sessionRepository.preferences
+        .map { it.environment }
+        .distinctUntilChanged()
+        .flatMapLatest { env ->
+            incidentRepository.observeIncidents(env)
+        }
 
     val state: StateFlow<IncidentsUiState> = combine(
         envIncidents,

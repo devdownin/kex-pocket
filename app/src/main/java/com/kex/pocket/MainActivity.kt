@@ -10,6 +10,7 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.fragment.app.FragmentActivity
 import com.kex.pocket.core.security.BiometricAuthenticator
+import com.kex.pocket.data.KexSessionRepository
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -18,6 +19,19 @@ class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var biometricAuthenticator: BiometricAuthenticator
+
+    @Inject
+    lateinit var sessionRepository: KexSessionRepository
+
+    override fun onStart() {
+        super.onStart()
+        sessionRepository.startForegroundSync()
+    }
+
+    override fun onStop() {
+        sessionRepository.stopForegroundSync()
+        super.onStop()
+    }
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {

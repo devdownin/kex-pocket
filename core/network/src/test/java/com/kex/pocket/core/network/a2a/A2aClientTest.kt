@@ -48,6 +48,7 @@ class A2aClientTest {
         val baseUrl = server.url("/").toString()
         client = A2aClient(
             okHttpClient = okHttp,
+            sseOkHttpClient = okHttp,
             json = json,
             config = KexBackendConfig(apiBaseUrl = baseUrl, a2aBaseUrl = baseUrl)
         )
@@ -117,16 +118,36 @@ class A2aClientTest {
                 )
         )
 
-        val result = client.sendMessage(prompt = "Vérifie payments-v2", contextId = "INC-204")
+        val result = client.sendMessage(
+            prompt = "Vérifie payments-v2",
+            contextId = "INC-204",
+            idempotencyKey = "idem-a2a-1"
+        )
         assertTrue(result.isSuccess)
         val task = result.getOrThrow()
         assertEquals("task-42", task.id)
         assertEquals(A2aTaskState.INPUT_REQUIRED, task.status.state)
 
         val req = server.takeRequest()
+        assertEquals("idem-a2a-1", req.getHeader("Idempotency-Key"))
         val body = req.body.readUtf8()
         assertTrue(body.contains("\"method\":\"message/send\""))
         assertTrue(body.contains("payments-v2"))
+    }
+
+    @Test
+    fun `cancelTask sends tasks_cancel JSON-RPC request`() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"jsonrpc":"2.0","id":"1","result":{"id":"task-42","status":{"state":"canceled"}}}""")
+        )
+
+        val result = client.cancelTask("task-42")
+        assertTrue(result.isSuccess)
+        assertEquals(A2aTaskState.CANCELED, result.getOrThrow().status.state)
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"method\":\"tasks/cancel\""))
     }
 
     @Test

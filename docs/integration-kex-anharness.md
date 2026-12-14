@@ -69,7 +69,15 @@ Pour que le mobile affiche automatiquement les blocs épistémiques typés et le
 | `failed` | `ERROR` | `FAILED` | Jamais confondu avec `VERIFIED` |
 | `canceled` | `PAUSED` | `INTERRUPTED` | Badge `A2A · Interrompu` |
 
-## 5. Checklist Sécurité Production
+## 5. Résilience, Performance & Fiabilité (Hardening)
+- **Pools OkHttp séparés** : client REST (`callTimeout = 30s`, cache HTTP 10 Mo pour `ETag`/`304`, `IdempotentRetryInterceptor` sur `GET` et requêtes avec `Idempotency-Key` sur `429`/`502`/`503`/`504`, `OAuthTokenAuthenticator` synchronisé sur `401`) et client `@Named("sse")` (`readTimeout = 0`, `pingInterval = 20s`, reconnexion sur `onClosed` + jitter complet, arrêt propre sur `401`/`403`/`404`).
+- **Contrat JSON aligné** : Retrofit `/mobile/v1` utilise `@Named("restJson")` (`JsonNamingStrategy.SnakeCase`) tandis que le client A2A utilise `Json` camelCase conforme JSON-RPC 2.0.
+- **Anti-amplification & Single-Flight** : `SingleFlightStore` déduplique les appels HTTP simultanés entre ViewModels et déporte la sérialisation Room sur `Dispatchers.Default` ; les ViewModels ne réagissent qu'aux changements d'environnement (`.map { it.environment }.distinctUntilChanged()`).
+- **Cycle de vie & Batterie** : `MainActivity` démarre/arrête le flux SSE + ticker de fraîcheur 30 s + purge Room TTL 24 h au passage foreground/background (`startForegroundSync()` / `stopForegroundSync()`).
+- **Streaming A2A robuste** : fusion incrémentale des `ArtifactUpdate` (`append = true`), réconciliation `tasks/get` sur coupure de stream, `tasks/cancel` sur changement de contexte, historique mémoire borné à 200 messages et zéro fallback silencieux sur le mock en `prod`.
+
+## 6. Checklist Sécurité Production
 - Stocker le jeton OAuth2/PKCE via `SecureTokenStorage.saveToken("access_token", jwt)` (chiffré AES-256-GCM dans `AndroidKeyStore`).
-- Vérifier côté serveur les en-têtes `X-Environment`, `X-Tenant-Id`, `Authorization: Bearer ...` et `Idempotency-Key` sur toute mutation (`approve`, `reject`, `pause`, `resume`, `investigations`).
+- En `PROD-EU-WEST`, `BiometricPrompt` refuse toute approbation si aucun verrouillage biométrique/fort n'est enrôlé (`allowFallbackWithoutBiometrics = false`).
+- Vérifier côté serveur les en-têtes `X-Environment`, `X-Tenant-Id`, `Authorization: Bearer ...` et `Idempotency-Key` sur toute mutation (`approve`, `reject`, `pause`, `resume`, `investigations`, `message/send`).
 - Ne jamais exposer les agents A2A sans authentification Bearer / mTLS derrière la passerelle.

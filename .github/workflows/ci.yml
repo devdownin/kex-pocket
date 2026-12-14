@@ -6,6 +6,7 @@ on:
       - main
       - develop
       - 'release/**'
+      - 'feat/**'
     paths-ignore:
       - 'site/**'
       - '**.md'
@@ -155,10 +156,10 @@ jobs:
 
       - name: Run Detekt static analysis
         run: |
-          java -jar ~/.cache/detekt/detekt-cli-1.23.8-all.jar \
+          java -jar "$HOME/.cache/detekt/detekt-cli-1.23.8-all.jar" \
             --config config/detekt/detekt.yml \
             --baseline config/detekt/baseline.xml \
-            --plugins ~/.cache/detekt/detekt-0.4.23.jar,~/.cache/detekt/common-detekt-0.4.23.jar \
+            --plugins "$HOME/.cache/detekt/detekt-0.4.23.jar,$HOME/.cache/detekt/common-detekt-0.4.23.jar" \
             --excludes "**/build/**,**/bin/**" \
             --report sarif:build/reports/detekt/detekt.sarif \
             --report html:build/reports/detekt/detekt.html
