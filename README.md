@@ -8,8 +8,8 @@ Client mobile natif **Android 15+ (API 35)** pour superviser les agents SRE **Ke
 
 - **Page de présentation (GitHub Pages)** : https://devdownin.github.io/kex-pocket/
 - **Architecture** : [docs/architecture.md](docs/architecture.md)
-- **Intégration Kex-anHarness (REST/SSE + A2A)** : [docs/integration-kex-anharness.md](docs/integration-kex-anharness.md)
-- **Contrat OpenAPI 3.1 (`/mobile/v1`)** : [docs/api-contract.yaml](docs/api-contract.yaml)
+- **Intégration Kex-anHarness (REST + A2A v1.0)** : [docs/integration-kex-anharness.md](docs/integration-kex-anharness.md)
+- **API REST consommée (OpenAPI 3.1, `/api/agent/...`)** : [docs/api-contract.yaml](docs/api-contract.yaml)
 - **CI/CD & Qualité** : [docs/ci-cd.md](docs/ci-cd.md)
 
 ---
@@ -18,10 +18,10 @@ Client mobile natif **Android 15+ (API 35)** pour superviser les agents SRE **Ke
 
 - **Android 15+ pur** : Kotlin `2.0.21`, Jetpack Compose (BOM `2024.12.01`), Material 3, Edge-to-Edge, Predictive Back, `WindowSizeClass`, double thème Sombre/Clair et mode `Reduced Motion`.
 - **Identité « Cosmic 3D SRE »** : shader GPU AGSL `RuntimeShader` + 5 composants Canvas 3D (`SystemHealthRing3D`, `IncidentTopology3DCanvas`, `HolographicAiCube3D`, `InvestigationPipeline3DCanvas`, `RiskGauge3DCanvas`).
-- **Intégration hybride Kex-anHarness** :
-  - **REST + SSE (`/mobile/v1`)** : supervision, incidents, gouvernance des actions, audit et push FCM, avec reconnexion SSE exponentielle (`Last-Event-ID` + `SseEventDeduplicator`) et cache Room horodaté.
-  - **Client A2A natif (JSON-RPC 2.0 + SSE)** : découverte via `/.well-known/agent.json`, dialogue streaming `message/stream`, suivi d'investigations `tasks/get` et mapping direct vers les objets épistémiques (`OBSERVATION` → `VERIFIED`) et les CTA d'approbation (`input-required`).
-- **Sécurité & Gouvernance** : Android Keystore AES-256-GCM, OAuth2/PKCE (`AuthTokenInterceptor`), `BiometricPrompt` obligatoire en `PROD-EU-WEST`, `Idempotency-Key` UUID, RBAC et redaction automatique des secrets dans les logs.
+- **Intégration Kex-anHarness** :
+  - **REST (`/api/agent/...`)** : vue d'ensemble de la supervision, alertes (incidents), décisions (actions) et leur approbation, audit, enquêtes ; battement de cœur sur `supervision/status` et cache Room horodaté.
+  - **Client A2A v1.0 (JSON-RPC 2.0 + SSE)** : carte `/.well-known/agent-card.json`, dialogue `SendStreamingMessage` sur l'endpoint déclaré par la carte, repli `SendMessage`, états `TASK_STATE_*`.
+- **Sécurité & Gouvernance** : Android Keystore AES-256-GCM, clé d'API Kex-anHarness en Bearer (`AuthTokenInterceptor`), `BiometricPrompt` obligatoire en `PROD-EU-WEST`, `Idempotency-Key` UUID, RBAC et redaction automatique des secrets dans les logs.
 
 ---
 
@@ -44,8 +44,8 @@ Client mobile natif **Android 15+ (API 35)** pour superviser les agents SRE **Ke
 
 # 2. Compiler l'APK Prod pointant vers votre passerelle Kex-anHarness (REST + A2A)
 ./gradlew :app:assembleProdDebug \
-  -PkexApiBaseUrl=https://api.votre-domaine.tld/ \
-  -PkexA2aBaseUrl=https://a2a.votre-domaine.tld/
+  -PkexApiBaseUrl=https://kex.votre-domaine.tld/ \
+  -PkexA2aBaseUrl=https://kex.votre-domaine.tld/
 
 # 3. Lancer tous les tests (domaine + JaCoCo, A2A MockWebServer, Robolectric UI, ViewModels)
 ./gradlew :domain:check :domain:jacocoTestReport \

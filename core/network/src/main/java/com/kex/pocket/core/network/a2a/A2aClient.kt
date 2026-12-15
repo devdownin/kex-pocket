@@ -31,6 +31,7 @@ import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
@@ -52,6 +53,15 @@ class A2aClient @Inject constructor(
     private val config: KexBackendConfig
 ) {
     private val endpointLock = Mutex()
+
+    // SendMessage est bloquant côté Kex-anHarness (pas de returnImmediately) : la réponse arrive
+    // quand le modèle a fini. Les 30 s du client REST coupaient toute réponse un peu longue.
+    private val unaryClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .callTimeout(UNARY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(UNARY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
 
     @Volatile
     private var resolvedEndpoint: Pair<String, String>? = null
@@ -249,7 +259,7 @@ class A2aClient @Inject constructor(
                 requestBuilder.header("Idempotency-Key", idempotencyKey)
             }
 
-            okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+            unaryClient.newCall(requestBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw IOException("A2A $method HTTP ${response.code}")
                 }
@@ -346,6 +356,7 @@ class A2aClient @Inject constructor(
         const val AGENT_CARD_PATH = "/.well-known/agent-card.json"
         const val DEFAULT_RPC_PATH = "/api/agent/a2a/v1"
         private const val DEFAULT_HISTORY_LENGTH = 20
+        private const val UNARY_TIMEOUT_SECONDS = 180L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0")
 

@@ -23,6 +23,8 @@ interface KexSessionRepository {
     suspend fun setDarkTheme(darkTheme: Boolean)
     suspend fun setSimulatedOffline(offline: Boolean)
     suspend fun setUserRole(role: UserRole)
+    /** Jeton Bearer du backend (clé d'API Kex-anHarness ou jeton OIDC) ; sans objet en mock. */
+    suspend fun setApiKey(apiKey: String) {}
     fun startForegroundSync() {}
     fun stopForegroundSync() {}
 }

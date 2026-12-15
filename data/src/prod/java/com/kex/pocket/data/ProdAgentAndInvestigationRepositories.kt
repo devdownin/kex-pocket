@@ -1,6 +1,5 @@
 package com.kex.pocket.data
 
-import com.kex.pocket.core.database.CachedSnapshotEntity
 import com.kex.pocket.core.database.SnapshotCacheDao
 import com.kex.pocket.core.model.AgentContextBanner
 import com.kex.pocket.core.model.AgentMessage
@@ -8,16 +7,17 @@ import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.Investigation
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.QuickPrompt
-import com.kex.pocket.core.network.CreateInvestigationPayload
-import com.kex.pocket.core.network.KexMobileApi
+import com.kex.pocket.core.network.KexAgentApi
+import com.kex.pocket.core.network.KexAgentMapper
+import com.kex.pocket.core.network.OpenInvestigationRequestDto
 import com.kex.pocket.core.network.RuntimeNetworkContext
 import com.kex.pocket.core.network.a2a.A2aClient
 import com.kex.pocket.core.network.a2a.A2aEpistemicMapper
 import com.kex.pocket.core.network.a2a.A2aMessage
 import com.kex.pocket.core.network.a2a.A2aRole
-import com.kex.pocket.core.network.a2a.A2aTaskState
 import com.kex.pocket.core.network.a2a.A2aStreamEvent
 import com.kex.pocket.core.network.a2a.A2aTaskArtifactUpdateEvent
+import com.kex.pocket.core.network.a2a.A2aTaskState
 import com.kex.pocket.core.security.IdempotencyKeyGenerator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -305,91 +305,65 @@ class ProdAgentRepository @Inject constructor(
 }
 
 /**
- * Hybrid InvestigationRepository combining REST /mobile/v1/tasks (single-flight + Room cache)
- * with live A2A tasks/get & message/send. Never fabricates mock data in prod.
+ * Enquêtes du moteur `investigation/` de Kex-anHarness (`/api/agent/investigations`), pas des
+ * tâches de conversation A2A : une enquête a un cycle de vie (reçue, triée, hypothèses, diagnostic,
+ * confirmation) qu'une tâche de chat n'a pas. Le moteur est optionnel côté serveur
+ * (`kex.agent.investigation.enabled`) : désactivé, la liste reste vide.
  */
 @Singleton
 class ProdInvestigationRepository @Inject constructor(
-    private val api: KexMobileApi,
-    private val a2aClient: A2aClient,
+    private val api: KexAgentApi,
     private val cacheDao: SnapshotCacheDao,
     private val singleFlight: SingleFlightStore,
-    private val runtimeContext: RuntimeNetworkContext,
-    private val idempotencyKeyGenerator: IdempotencyKeyGenerator
+    private val runtimeContext: RuntimeNetworkContext
 ) : InvestigationRepository {
 
     override fun observeInvestigations(environment: KexEnvironment): Flow<List<Investigation>> = flow {
-        val cacheKey = "investigations_${environment.code}"
-        val remote = runCatching {
-            singleFlight.fetch(cacheKey) { api.getInvestigations() }
-        }.getOrNull()
-
-        if (remote != null) {
-            cacheDao.upsert(
-                CachedSnapshotEntity(
-                    cacheKey = cacheKey,
-                    environmentCode = environment.code,
-                    payloadJson = singleFlight.encodeOffMain(remote),
-                    serverTimestampEpochMs = remote.maxOfOrNull { it.serverTimestampEpochMs }
-                        ?: System.currentTimeMillis(),
-                    fetchedAtEpochMs = System.currentTimeMillis()
-                )
-            )
-            emit(remote)
-        } else {
-            val cached = cacheDao.get(cacheKey)?.let {
-                singleFlight.decodeOffMain<List<Investigation>>(it.payloadJson)
-            }
-            emit(cached.orEmpty())
+        val investigations = singleFlight.fetchCached<List<Investigation>>(
+            cacheDao = cacheDao,
+            cacheKey = "investigations_${environment.code}",
+            environmentCode = environment.code,
+            serverTimestamp = { list -> list.maxOfOrNull { it.serverTimestampEpochMs } ?: System.currentTimeMillis() }
+        ) {
+            val now = System.currentTimeMillis()
+            api.getInvestigations().map { KexAgentMapper.toInvestigation(it, environment, now) }
         }
+        emit(investigations.orEmpty())
     }
 
     override fun observeInvestigation(investigationId: String): Flow<Investigation?> = flow {
-        val a2aTask = a2aClient.getTask(investigationId).getOrNull()
-        if (a2aTask != null) {
-            emit(
-                A2aEpistemicMapper.mapA2aTaskToInvestigation(
-                    task = a2aTask,
-                    environment = runtimeContext.environment,
-                    nowEpochMs = System.currentTimeMillis()
-                )
-            )
-            return@flow
-        }
         val remote = runCatching {
-            singleFlight.fetch("investigation_$investigationId") {
-                api.getInvestigationDetail(investigationId)
-            }
+            singleFlight.fetch("investigation_$investigationId") { api.getInvestigation(investigationId) }
         }.getOrNull()
-        emit(remote)
+        emit(remote?.let { KexAgentMapper.toInvestigation(it, runtimeContext.environment, System.currentTimeMillis()) })
     }
 
+    /** Le serveur ne relance qu'une enquête reçue ou triée ; au-delà, il refuse et l'état reste affiché. */
     override suspend fun retryInvestigation(investigationId: String) {
-        a2aClient.sendMessage(
-            prompt = "Relancer l'investigation $investigationId",
-            taskId = investigationId,
-            idempotencyKey = idempotencyKeyGenerator.generate("retry")
-        )
+        runCatching { api.runInvestigation(investigationId) }
     }
 
     override suspend fun requestNewInvestigation(objective: String, incidentId: String?) {
-        val key = idempotencyKeyGenerator.generate("inv")
-        val metadata = buildMap {
-            put("objective", objective)
-            incidentId?.let { put("incident_id", it) }
-        }
-        val a2aResult = a2aClient.sendMessage(
-            prompt = objective,
-            metadata = metadata,
-            idempotencyKey = key
-        )
-        if (a2aResult.isSuccess) return
-
         runCatching {
-            api.requestInvestigation(
-                idempotencyKey = key,
-                payload = CreateInvestigationPayload(objective = objective, incidentId = incidentId)
+            val ingestion = api.openInvestigation(
+                OpenInvestigationRequestDto(
+                    source = SOURCE,
+                    alertName = objective,
+                    scope = incidentId?.let { mapOf("incident_id" to it) }.orEmpty(),
+                    alert = buildMap {
+                        put("objective", objective)
+                        incidentId?.let { put("incident_id", it) }
+                    }
+                )
             )
+            // Une enquête déjà ouverte pour la même alerte est rattachée, pas relancée.
+            if (!ingestion.duplicate && ingestion.correlated == null) {
+                api.runInvestigation(ingestion.investigation.id)
+            }
         }
+    }
+
+    companion object {
+        private const val SOURCE = "kex-pocket"
     }
 }
