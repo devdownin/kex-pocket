@@ -14,6 +14,8 @@ import com.kex.pocket.core.network.RuntimeNetworkContext
 import com.kex.pocket.core.network.a2a.A2aClient
 import com.kex.pocket.core.network.a2a.A2aEpistemicMapper
 import com.kex.pocket.core.network.a2a.A2aMessage
+import com.kex.pocket.core.network.a2a.A2aRole
+import com.kex.pocket.core.network.a2a.A2aTaskState
 import com.kex.pocket.core.network.a2a.A2aStreamEvent
 import com.kex.pocket.core.network.a2a.A2aTaskArtifactUpdateEvent
 import com.kex.pocket.core.security.IdempotencyKeyGenerator
@@ -38,7 +40,11 @@ class ProdAgentRepository @Inject constructor(
 ) : AgentRepository {
 
     private var activeTaskId: String? = null
-    private var activeEntityId: String = "Kex-Core"
+    private var activeTaskState: A2aTaskState? = null
+    // Le contextId est la conversation côté serveur : on reprend celui qu'il a attribué, jamais
+    // l'identifiant de l'entité affichée (un incident n'est pas une conversation).
+    private var activeContextId: String? = null
+    private var activeEntityId: String = DEFAULT_ENTITY_ID
     private var agentCardLoaded: Boolean = false
 
     private val _activeContext = MutableStateFlow(
@@ -67,6 +73,7 @@ class ProdAgentRepository @Inject constructor(
     override suspend fun focusOnEntity(entityId: String) {
         if (entityId != activeEntityId) {
             cancelActiveTask()
+            activeContextId = null
         }
         activeEntityId = entityId
         ensureAgentCardDiscovered()
@@ -75,7 +82,11 @@ class ProdAgentRepository @Inject constructor(
 
     suspend fun cancelActiveTask() {
         val taskId = activeTaskId ?: return
+        val state = activeTaskState
         activeTaskId = null
+        activeTaskState = null
+        // Une tâche terminée ne s'annule plus : le serveur répondrait -32002.
+        if (state?.terminal == true) return
         a2aClient.cancelTask(taskId)
         _activeContext.update { it.copy(agentState = AgentState.PAUSED) }
     }
@@ -99,14 +110,15 @@ class ProdAgentRepository @Inject constructor(
 
         a2aClient.streamMessage(
             prompt = prompt,
-            contextId = activeEntityId,
-            taskId = activeTaskId,
+            contextId = activeContextId,
+            taskId = continuableTaskId(),
+            metadata = entityMetadata(),
             idempotencyKey = idemKey
         ).collect { event ->
             when (event) {
                 is A2aStreamEvent.StatusUpdate -> {
                     receivedAnyEvent = true
-                    activeTaskId = event.event.taskId
+                    trackTask(event.event.taskId, event.event.contextId, event.event.status.state)
                     val state = A2aEpistemicMapper.mapTaskStateToAgentState(event.event.status.state)
                     _activeContext.update { it.copy(agentState = state) }
                     event.event.status.message?.let { msg ->
@@ -122,13 +134,13 @@ class ProdAgentRepository @Inject constructor(
 
                 is A2aStreamEvent.ArtifactUpdate -> {
                     receivedAnyEvent = true
-                    activeTaskId = event.event.taskId
+                    trackTask(event.event.taskId, event.event.contextId, activeTaskState)
                     mergeArtifactUpdate(event.event)
                 }
 
                 is A2aStreamEvent.TaskSnapshot -> {
                     receivedAnyEvent = true
-                    activeTaskId = event.task.id
+                    trackTask(event.task.id, event.task.contextId, event.task.status.state)
                     val state = A2aEpistemicMapper.mapTaskStateToAgentState(event.task.status.state)
                     _activeContext.update { it.copy(agentState = state) }
                     event.task.status.message?.let { msg ->
@@ -142,6 +154,19 @@ class ProdAgentRepository @Inject constructor(
                     }
                 }
 
+                is A2aStreamEvent.MessageReply -> {
+                    receivedAnyEvent = true
+                    event.message.contextId?.let { activeContextId = it }
+                    _activeContext.update { it.copy(agentState = AgentState.ACTIVE) }
+                    appendMessage(
+                        A2aEpistemicMapper.mapA2aMessageToAgentMessage(
+                            message = event.message,
+                            taskState = A2aTaskState.COMPLETED,
+                            senderFallback = _activeContext.value.title
+                        )
+                    )
+                }
+
                 is A2aStreamEvent.Error -> {
                     streamFailed = true
                 }
@@ -153,15 +178,31 @@ class ProdAgentRepository @Inject constructor(
         }
     }
 
+    /** On ne poursuit une tâche que si elle attend l'utilisateur ; une tâche terminée est close en v1.0. */
+    private fun continuableTaskId(): String? = activeTaskId?.takeIf {
+        activeTaskState == A2aTaskState.INPUT_REQUIRED || activeTaskState == A2aTaskState.AUTH_REQUIRED
+    }
+
+    private fun entityMetadata(): Map<String, String> =
+        if (activeEntityId == DEFAULT_ENTITY_ID) emptyMap() else mapOf("entity_id" to activeEntityId)
+
+    private fun trackTask(taskId: String, contextId: String?, state: A2aTaskState?) {
+        activeTaskId = taskId
+        activeTaskState = state
+        if (!contextId.isNullOrBlank()) activeContextId = contextId
+    }
+
     private fun mergeArtifactUpdate(update: A2aTaskArtifactUpdateEvent) {
         val incoming = A2aEpistemicMapper.mapA2aMessageToAgentMessage(
             message = A2aMessage(
-                role = "agent",
+                role = A2aRole.AGENT,
                 parts = update.artifact.parts,
                 messageId = update.artifact.artifactId
             ),
             senderFallback = update.artifact.name ?: _activeContext.value.title
         )
+        // Une vue A2UI (DataPart en liste) n'a ni texte ni bloc lisible ici : pas de bulle vide.
+        if (incoming.text == null && incoming.epistemicBlocks.isEmpty() && incoming.recommendationCta == null) return
         _messages.update { current ->
             val existingIdx = current.indexOfLast { it.id == update.artifact.artifactId }
             if (update.append && existingIdx >= 0) {
@@ -199,15 +240,17 @@ class ProdAgentRepository @Inject constructor(
             }
         }
 
-        val unary = a2aClient.sendMessage(
+        val unaryResult = a2aClient.sendMessage(
             prompt = prompt,
-            contextId = activeEntityId,
-            taskId = activeTaskId,
+            contextId = activeContextId,
+            taskId = continuableTaskId(),
+            metadata = entityMetadata(),
             idempotencyKey = idemKey
-        ).getOrNull()
+        )
+        val unary = unaryResult.getOrNull()
 
         if (unary != null) {
-            activeTaskId = unary.id
+            trackTask(unary.id, unary.contextId, unary.status.state)
             val state = A2aEpistemicMapper.mapTaskStateToAgentState(unary.status.state)
             _activeContext.update { it.copy(agentState = state) }
             unary.status.message?.let { msg ->
@@ -227,7 +270,9 @@ class ProdAgentRepository @Inject constructor(
                     isFromUser = false,
                     senderLabel = "Kex A2A",
                     timestampLabel = "À l'instant",
-                    text = "Passerelle A2A injoignable. Vérifiez la connectivité ou la configuration kexA2aBaseUrl.",
+                    text = "Agent A2A injoignable (" +
+                        (unaryResult.exceptionOrNull()?.message ?: "erreur inconnue") +
+                        "). Vérifiez kexA2aBaseUrl, la clé d'API et kex.a2a.server.enabled côté serveur.",
                     liveStatusLabel = "A2A · Hors ligne"
                 )
             )
@@ -255,6 +300,7 @@ class ProdAgentRepository @Inject constructor(
 
     companion object {
         private const val MAX_RETAINED_MESSAGES = 200
+        private const val DEFAULT_ENTITY_ID = "Kex-Core"
     }
 }
 
