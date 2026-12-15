@@ -80,8 +80,6 @@ object KexAgentMapper {
 
     fun toOverview(dto: SupervisionOverviewDto, environment: KexEnvironment, nowEpochMs: Long): OverviewSnapshot {
         val state = agentState(dto.agent)
-        val topAlert = dto.alerts.firstOrNull()
-        val nextDecision = dto.pending.firstOrNull()
         val lastCycleMs = epochMs(dto.agent.lastCycleAt)
         return OverviewSnapshot(
             environment = environment,
@@ -93,27 +91,8 @@ object KexAgentMapper {
             totalAgents = 1,
             openIncidents = dto.alerts.size,
             pendingApprovalsCount = dto.pendingApprovals,
-            currentAgentFocus = AgentFocus(
-                agentId = SUPERVISOR_AGENT_ID,
-                agentName = SUPERVISOR_NAME,
-                state = state,
-                title = dto.agent.stateReason?.takeIf { it.isNotBlank() } ?: "Supervision ${state.label.lowercase()}",
-                objective = dto.agent.mode?.let { "Mode $it" } ?: NOT_PROVIDED,
-                latestConclusion = topAlert?.let { it.probableCause ?: it.analysis ?: it.title }
-                    ?: "Aucune alerte ouverte",
-                nextStep = nextDecision?.let { it.action ?: it.objective } ?: "Prochain cycle d'analyse",
-                // Un cycle terminé vaut 100 %, un cycle en cours 0 % : le serveur ne publie pas d'avancement.
-                progressPercent = if (dto.agent.analysing || lastCycleMs == null) 0 else 100,
-                investigationId = null
-            ),
-            priorityAlert = dto.alerts.firstOrNull { it.severity == "ERROR" || it.severity == "WARNING" }?.let {
-                PriorityAlert(
-                    incidentId = it.id,
-                    severity = severity(it.severity),
-                    title = it.title ?: it.processName ?: it.id,
-                    subtitle = listOfNotNull(it.processName, "${it.occurrences} occurrence(s)").joinToString(" · ")
-                )
-            },
+            currentAgentFocus = agentFocus(dto, state, lastCycleMs),
+            priorityAlert = priorityAlert(dto.alerts),
             kafkaLagSeries = unavailableSeries("kafka-lag", "Lag Kafka"),
             cpuSeries = unavailableSeries("cpu", "CPU"),
             dlqSeries = unavailableSeries("dlq", "DLQ"),
@@ -133,6 +112,34 @@ object KexAgentMapper {
             fetchedAtEpochMs = nowEpochMs
         )
     }
+
+    private fun agentFocus(dto: SupervisionOverviewDto, state: AgentState, lastCycleMs: Long?): AgentFocus {
+        val topAlert = dto.alerts.firstOrNull()
+        val nextDecision = dto.pending.firstOrNull()
+        return AgentFocus(
+            agentId = SUPERVISOR_AGENT_ID,
+            agentName = SUPERVISOR_NAME,
+            state = state,
+            title = dto.agent.stateReason?.takeIf { it.isNotBlank() } ?: "Supervision ${state.label.lowercase()}",
+            objective = dto.agent.mode?.let { "Mode $it" } ?: NOT_PROVIDED,
+            latestConclusion = topAlert?.let { it.probableCause ?: it.analysis ?: it.title }
+                ?: "Aucune alerte ouverte",
+            nextStep = nextDecision?.let { it.action ?: it.objective } ?: "Prochain cycle d'analyse",
+            // Un cycle terminé vaut 100 %, un cycle en cours 0 % : le serveur ne publie pas d'avancement.
+            progressPercent = if (dto.agent.analysing || lastCycleMs == null) 0 else 100,
+            investigationId = null
+        )
+    }
+
+    private fun priorityAlert(alerts: List<AlertDto>): PriorityAlert? =
+        alerts.firstOrNull { it.severity == "ERROR" || it.severity == "WARNING" }?.let {
+            PriorityAlert(
+                incidentId = it.id,
+                severity = severity(it.severity),
+                title = it.title ?: it.processName ?: it.id,
+                subtitle = listOfNotNull(it.processName, "${it.occurrences} occurrence(s)").joinToString(" · ")
+            )
+        }
 
     private fun activity(dto: SupervisionOverviewDto): List<ActivityEvent> {
         val fromAlerts = dto.alerts.take(5).map {
@@ -178,16 +185,6 @@ object KexAgentMapper {
     fun toIncident(alert: AlertDto, environment: KexEnvironment, nowEpochMs: Long): Incident {
         val first = epochMs(alert.firstSeenAt)
         val last = epochMs(alert.lastSeenAt)
-        val status = when {
-            alert.pendingDecisionId != null -> IncidentStatus.INVESTIGATING
-            alert.decisionIds.isNotEmpty() -> IncidentStatus.MITIGATED
-            else -> IncidentStatus.OPEN
-        }
-        val evidenceStatus = when (alert.severity) {
-            "ERROR" -> EvidenceStatus.ERROR
-            "WARNING" -> EvidenceStatus.WARNING
-            else -> EvidenceStatus.OK
-        }
         return Incident(
             id = alert.id,
             numericCode = "#${alert.id.takeLast(6).uppercase()}",
@@ -196,7 +193,7 @@ object KexAgentMapper {
             application = alert.processName ?: alert.processId ?: NOT_PROVIDED,
             component = alert.capability ?: alert.processId ?: NOT_PROVIDED,
             severity = severity(alert.severity),
-            status = status,
+            status = incidentStatus(alert),
             detectedAgoLabel = agoLabel(first, nowEpochMs),
             durationLabel = durationLabel(first, last ?: nowEpochMs),
             businessImpact = "${alert.occurrences} occurrence(s) sur ${alert.processName ?: "le processus"}",
@@ -205,23 +202,38 @@ object KexAgentMapper {
             diagnosticConfidence = percent(alert.confidence),
             impactSeries = unavailableSeries("impact-${alert.id}", "Impact"),
             topology = TopologyGraph(nodes = emptyList(), edges = emptyList()),
-            evidences = alert.observations.mapIndexed { idx, obs ->
-                EvidenceItem(
-                    id = "${alert.id}-obs-$idx",
-                    toolName = obs.tool ?: NOT_PROVIDED,
-                    label = obs.label ?: "Observation ${idx + 1}",
-                    status = evidenceStatus,
-                    timestampLabel = timeLabel(alert.lastSeenAt),
-                    summary = obs.value ?: NOT_PROVIDED,
-                    rawJson = observationJson(obs)
-                )
-            },
+            evidences = evidences(alert),
             timeline = timeline(alert),
             linkedInvestigationId = null,
             linkedActionId = alert.pendingDecisionId,
             serverTimestampEpochMs = last ?: nowEpochMs,
             fetchedAtEpochMs = nowEpochMs
         )
+    }
+
+    private fun incidentStatus(alert: AlertDto): IncidentStatus = when {
+        alert.pendingDecisionId != null -> IncidentStatus.INVESTIGATING
+        alert.decisionIds.isNotEmpty() -> IncidentStatus.MITIGATED
+        else -> IncidentStatus.OPEN
+    }
+
+    private fun evidences(alert: AlertDto): List<EvidenceItem> {
+        val evidenceStatus = when (alert.severity) {
+            "ERROR" -> EvidenceStatus.ERROR
+            "WARNING" -> EvidenceStatus.WARNING
+            else -> EvidenceStatus.OK
+        }
+        return alert.observations.mapIndexed { idx, obs ->
+            EvidenceItem(
+                id = "${alert.id}-obs-$idx",
+                toolName = obs.tool ?: NOT_PROVIDED,
+                label = obs.label ?: "Observation ${idx + 1}",
+                status = evidenceStatus,
+                timestampLabel = timeLabel(alert.lastSeenAt),
+                summary = obs.value ?: NOT_PROVIDED,
+                rawJson = observationJson(obs)
+            )
+        }
     }
 
     private fun timeline(alert: AlertDto): List<TimelineEntry> = buildList {
