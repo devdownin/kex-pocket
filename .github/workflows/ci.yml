@@ -105,8 +105,10 @@ jobs:
       - name: Lint OpenAPI 3.1 contract with Redocly CLI
         run: npx --yes @redocly/cli@1.34.5 lint docs/api-contract.yaml
 
+      # Une rupture voulue (contrat réaligné sur le serveur) se déclare par le label `api-breaking`,
+      # posé par un humain sur la PR : le contrôle reste bloquant pour toute rupture non annoncée.
       - name: Check OpenAPI breaking changes on PR
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'api-breaking')
         run: |
           git fetch origin "${{ github.base_ref }}" --depth=1
           if git show "origin/${{ github.base_ref }}:docs/api-contract.yaml" > /tmp/base-api-contract.yaml 2>/dev/null; then

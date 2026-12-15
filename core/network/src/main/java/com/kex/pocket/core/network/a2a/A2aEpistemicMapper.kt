@@ -23,21 +23,25 @@ object A2aEpistemicMapper {
         A2aTaskState.SUBMITTED,
         A2aTaskState.WORKING -> AgentState.INVESTIGATING
 
-        A2aTaskState.INPUT_REQUIRED -> AgentState.WAITING_APPROVAL
+        A2aTaskState.INPUT_REQUIRED,
+        A2aTaskState.AUTH_REQUIRED -> AgentState.WAITING_APPROVAL
         A2aTaskState.COMPLETED -> AgentState.ACTIVE
         A2aTaskState.CANCELED -> AgentState.PAUSED
         A2aTaskState.FAILED,
-        A2aTaskState.UNKNOWN -> AgentState.ERROR
+        A2aTaskState.REJECTED,
+        A2aTaskState.UNSPECIFIED -> AgentState.ERROR
     }
 
     fun mapTaskStateToInvestigationStatus(state: A2aTaskState): InvestigationStatus = when (state) {
         A2aTaskState.SUBMITTED -> InvestigationStatus.QUEUED
         A2aTaskState.WORKING -> InvestigationStatus.RUNNING
-        A2aTaskState.INPUT_REQUIRED -> InvestigationStatus.WAITING_APPROVAL
+        A2aTaskState.INPUT_REQUIRED,
+        A2aTaskState.AUTH_REQUIRED -> InvestigationStatus.WAITING_APPROVAL
         A2aTaskState.COMPLETED -> InvestigationStatus.COMPLETED
-        A2aTaskState.FAILED -> InvestigationStatus.FAILED
+        A2aTaskState.FAILED,
+        A2aTaskState.REJECTED -> InvestigationStatus.FAILED
         A2aTaskState.CANCELED,
-        A2aTaskState.UNKNOWN -> InvestigationStatus.INTERRUPTED
+        A2aTaskState.UNSPECIFIED -> InvestigationStatus.INTERRUPTED
     }
 
     fun mapAgentCardToQuickPrompts(card: A2aAgentCard): List<QuickPrompt> {
@@ -79,15 +83,12 @@ object A2aEpistemicMapper {
         var cta: AgentRecommendationCta? = null
 
         message.parts.forEach { part ->
-            when (part.kind.lowercase()) {
-                "text" -> part.text?.takeIf { it.isNotBlank() }?.let(textSegments::add)
-                "data" -> {
-                    val data = part.data ?: return@forEach
-                    parseEpistemicBlock(data)?.let(epistemicBlocks::add)
-                    if (cta == null) {
-                        cta = parseRecommendationCta(data, taskState)
-                    }
-                }
+            // v1.0 : une partie se reconnaît au champ qu'elle porte (`text` ou `data`), plus à `kind`.
+            part.text?.takeIf { it.isNotBlank() }?.let(textSegments::add)
+            val data = part.data as? JsonObject ?: return@forEach
+            parseEpistemicBlock(data)?.let(epistemicBlocks::add)
+            if (cta == null) {
+                cta = parseRecommendationCta(data, taskState)
             }
         }
 
@@ -95,17 +96,19 @@ object A2aEpistemicMapper {
             A2aTaskState.SUBMITTED -> "A2A · Soumis"
             A2aTaskState.WORKING -> "A2A · En cours"
             A2aTaskState.INPUT_REQUIRED -> "A2A · Approbation requise"
+            A2aTaskState.AUTH_REQUIRED -> "A2A · Authentification requise"
             A2aTaskState.COMPLETED -> "A2A · Terminé"
             A2aTaskState.FAILED -> "A2A · Échec"
+            A2aTaskState.REJECTED -> "A2A · Refusé"
             A2aTaskState.CANCELED -> "A2A · Interrompu"
-            A2aTaskState.UNKNOWN,
+            A2aTaskState.UNSPECIFIED,
             null -> null
         }
 
         return AgentMessage(
             id = message.messageId ?: "a2a-${UUID.randomUUID()}",
-            isFromUser = message.role.equals("user", ignoreCase = true),
-            senderLabel = if (message.role.equals("user", ignoreCase = true)) "@vous" else senderFallback,
+            isFromUser = A2aRole.isUser(message.role),
+            senderLabel = if (A2aRole.isUser(message.role)) "@vous" else senderFallback,
             timestampLabel = timestampLabel,
             text = textSegments.joinToString("\n").ifBlank { null },
             epistemicBlocks = epistemicBlocks,
@@ -184,7 +187,7 @@ object A2aEpistemicMapper {
 
     private fun resolveInvestigationTitle(task: A2aTask): String =
         task.metadata?.stringField("title")
-            ?: task.history.firstOrNull { it.role.equals("user", ignoreCase = true) }
+            ?: task.history.firstOrNull { A2aRole.isUser(it.role) }
                 ?.parts?.firstNotNullOfOrNull { it.text }?.take(64)
             ?: "Investigation A2A #${task.id.take(8)}"
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Notifications
@@ -32,6 +33,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -106,6 +110,7 @@ fun KexAppRoot(
 
         var showNotificationsDialog by remember { mutableStateOf(false) }
         var showDemoControlsDialog by remember { mutableStateOf(false) }
+        var apiKeyDraft by remember { mutableStateOf("") }
 
         fun navigateToTab(route: String) {
             navController.navigate(route) {
@@ -366,6 +371,31 @@ fun KexAppRoot(
                                 checked = chrome.preferences.simulatedOffline,
                                 onCheckedChange = viewModel::toggleOfflineSimulation
                             )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        // Clé d'API Kex-anHarness (ou jeton OIDC) : chiffrée dans le Keystore, jamais réaffichée.
+                        Text("Clé d'API Kex-anHarness", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceSecondary)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = apiKeyDraft,
+                                onValueChange = { apiKeyDraft = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                placeholder = { Text("Bearer") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                            )
+                            TextButton(
+                                enabled = apiKeyDraft.isNotBlank(),
+                                onClick = {
+                                    viewModel.saveApiKey(apiKeyDraft)
+                                    apiKeyDraft = ""
+                                }
+                            ) { Text("Enregistrer", color = colors.cyan) }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text("Rôle RBAC simulé", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceSecondary)

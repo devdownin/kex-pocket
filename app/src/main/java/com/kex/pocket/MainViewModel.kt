@@ -106,6 +106,10 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { sessionRepository.setSimulatedOffline(offline) }
     }
 
+    fun saveApiKey(apiKey: String) {
+        viewModelScope.launch { sessionRepository.setApiKey(apiKey) }
+    }
+
     fun selectRole(role: UserRole) {
         viewModelScope.launch { sessionRepository.setUserRole(role) }
     }

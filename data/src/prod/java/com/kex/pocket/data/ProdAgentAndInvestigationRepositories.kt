@@ -1,6 +1,5 @@
 package com.kex.pocket.data
 
-import com.kex.pocket.core.database.CachedSnapshotEntity
 import com.kex.pocket.core.database.SnapshotCacheDao
 import com.kex.pocket.core.model.AgentContextBanner
 import com.kex.pocket.core.model.AgentMessage
@@ -8,14 +7,17 @@ import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.Investigation
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.QuickPrompt
-import com.kex.pocket.core.network.CreateInvestigationPayload
-import com.kex.pocket.core.network.KexMobileApi
+import com.kex.pocket.core.network.KexAgentApi
+import com.kex.pocket.core.network.KexAgentMapper
+import com.kex.pocket.core.network.OpenInvestigationRequestDto
 import com.kex.pocket.core.network.RuntimeNetworkContext
 import com.kex.pocket.core.network.a2a.A2aClient
 import com.kex.pocket.core.network.a2a.A2aEpistemicMapper
 import com.kex.pocket.core.network.a2a.A2aMessage
+import com.kex.pocket.core.network.a2a.A2aRole
 import com.kex.pocket.core.network.a2a.A2aStreamEvent
 import com.kex.pocket.core.network.a2a.A2aTaskArtifactUpdateEvent
+import com.kex.pocket.core.network.a2a.A2aTaskState
 import com.kex.pocket.core.security.IdempotencyKeyGenerator
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +40,11 @@ class ProdAgentRepository @Inject constructor(
 ) : AgentRepository {
 
     private var activeTaskId: String? = null
-    private var activeEntityId: String = "Kex-Core"
+    private var activeTaskState: A2aTaskState? = null
+    // Le contextId est la conversation côté serveur : on reprend celui qu'il a attribué, jamais
+    // l'identifiant de l'entité affichée (un incident n'est pas une conversation).
+    private var activeContextId: String? = null
+    private var activeEntityId: String = DEFAULT_ENTITY_ID
     private var agentCardLoaded: Boolean = false
 
     private val _activeContext = MutableStateFlow(
@@ -67,6 +73,7 @@ class ProdAgentRepository @Inject constructor(
     override suspend fun focusOnEntity(entityId: String) {
         if (entityId != activeEntityId) {
             cancelActiveTask()
+            activeContextId = null
         }
         activeEntityId = entityId
         ensureAgentCardDiscovered()
@@ -75,7 +82,11 @@ class ProdAgentRepository @Inject constructor(
 
     suspend fun cancelActiveTask() {
         val taskId = activeTaskId ?: return
+        val state = activeTaskState
         activeTaskId = null
+        activeTaskState = null
+        // Une tâche terminée ne s'annule plus : le serveur répondrait -32002.
+        if (state?.terminal == true) return
         a2aClient.cancelTask(taskId)
         _activeContext.update { it.copy(agentState = AgentState.PAUSED) }
     }
@@ -99,14 +110,15 @@ class ProdAgentRepository @Inject constructor(
 
         a2aClient.streamMessage(
             prompt = prompt,
-            contextId = activeEntityId,
-            taskId = activeTaskId,
+            contextId = activeContextId,
+            taskId = continuableTaskId(),
+            metadata = entityMetadata(),
             idempotencyKey = idemKey
         ).collect { event ->
             when (event) {
                 is A2aStreamEvent.StatusUpdate -> {
                     receivedAnyEvent = true
-                    activeTaskId = event.event.taskId
+                    trackTask(event.event.taskId, event.event.contextId, event.event.status.state)
                     val state = A2aEpistemicMapper.mapTaskStateToAgentState(event.event.status.state)
                     _activeContext.update { it.copy(agentState = state) }
                     event.event.status.message?.let { msg ->
@@ -122,13 +134,13 @@ class ProdAgentRepository @Inject constructor(
 
                 is A2aStreamEvent.ArtifactUpdate -> {
                     receivedAnyEvent = true
-                    activeTaskId = event.event.taskId
+                    trackTask(event.event.taskId, event.event.contextId, activeTaskState)
                     mergeArtifactUpdate(event.event)
                 }
 
                 is A2aStreamEvent.TaskSnapshot -> {
                     receivedAnyEvent = true
-                    activeTaskId = event.task.id
+                    trackTask(event.task.id, event.task.contextId, event.task.status.state)
                     val state = A2aEpistemicMapper.mapTaskStateToAgentState(event.task.status.state)
                     _activeContext.update { it.copy(agentState = state) }
                     event.task.status.message?.let { msg ->
@@ -142,6 +154,19 @@ class ProdAgentRepository @Inject constructor(
                     }
                 }
 
+                is A2aStreamEvent.MessageReply -> {
+                    receivedAnyEvent = true
+                    event.message.contextId?.let { activeContextId = it }
+                    _activeContext.update { it.copy(agentState = AgentState.ACTIVE) }
+                    appendMessage(
+                        A2aEpistemicMapper.mapA2aMessageToAgentMessage(
+                            message = event.message,
+                            taskState = A2aTaskState.COMPLETED,
+                            senderFallback = _activeContext.value.title
+                        )
+                    )
+                }
+
                 is A2aStreamEvent.Error -> {
                     streamFailed = true
                 }
@@ -153,15 +178,31 @@ class ProdAgentRepository @Inject constructor(
         }
     }
 
+    /** On ne poursuit une tâche que si elle attend l'utilisateur ; une tâche terminée est close en v1.0. */
+    private fun continuableTaskId(): String? = activeTaskId?.takeIf {
+        activeTaskState == A2aTaskState.INPUT_REQUIRED || activeTaskState == A2aTaskState.AUTH_REQUIRED
+    }
+
+    private fun entityMetadata(): Map<String, String> =
+        if (activeEntityId == DEFAULT_ENTITY_ID) emptyMap() else mapOf("entity_id" to activeEntityId)
+
+    private fun trackTask(taskId: String, contextId: String?, state: A2aTaskState?) {
+        activeTaskId = taskId
+        activeTaskState = state
+        if (!contextId.isNullOrBlank()) activeContextId = contextId
+    }
+
     private fun mergeArtifactUpdate(update: A2aTaskArtifactUpdateEvent) {
         val incoming = A2aEpistemicMapper.mapA2aMessageToAgentMessage(
             message = A2aMessage(
-                role = "agent",
+                role = A2aRole.AGENT,
                 parts = update.artifact.parts,
                 messageId = update.artifact.artifactId
             ),
             senderFallback = update.artifact.name ?: _activeContext.value.title
         )
+        // Une vue A2UI (DataPart en liste) n'a ni texte ni bloc lisible ici : pas de bulle vide.
+        if (incoming.text == null && incoming.epistemicBlocks.isEmpty() && incoming.recommendationCta == null) return
         _messages.update { current ->
             val existingIdx = current.indexOfLast { it.id == update.artifact.artifactId }
             if (update.append && existingIdx >= 0) {
@@ -199,15 +240,17 @@ class ProdAgentRepository @Inject constructor(
             }
         }
 
-        val unary = a2aClient.sendMessage(
+        val unaryResult = a2aClient.sendMessage(
             prompt = prompt,
-            contextId = activeEntityId,
-            taskId = activeTaskId,
+            contextId = activeContextId,
+            taskId = continuableTaskId(),
+            metadata = entityMetadata(),
             idempotencyKey = idemKey
-        ).getOrNull()
+        )
+        val unary = unaryResult.getOrNull()
 
         if (unary != null) {
-            activeTaskId = unary.id
+            trackTask(unary.id, unary.contextId, unary.status.state)
             val state = A2aEpistemicMapper.mapTaskStateToAgentState(unary.status.state)
             _activeContext.update { it.copy(agentState = state) }
             unary.status.message?.let { msg ->
@@ -227,7 +270,9 @@ class ProdAgentRepository @Inject constructor(
                     isFromUser = false,
                     senderLabel = "Kex A2A",
                     timestampLabel = "À l'instant",
-                    text = "Passerelle A2A injoignable. Vérifiez la connectivité ou la configuration kexA2aBaseUrl.",
+                    text = "Agent A2A injoignable (" +
+                        (unaryResult.exceptionOrNull()?.message ?: "erreur inconnue") +
+                        "). Vérifiez kexA2aBaseUrl, la clé d'API et kex.a2a.server.enabled côté serveur.",
                     liveStatusLabel = "A2A · Hors ligne"
                 )
             )
@@ -255,95 +300,70 @@ class ProdAgentRepository @Inject constructor(
 
     companion object {
         private const val MAX_RETAINED_MESSAGES = 200
+        private const val DEFAULT_ENTITY_ID = "Kex-Core"
     }
 }
 
 /**
- * Hybrid InvestigationRepository combining REST /mobile/v1/tasks (single-flight + Room cache)
- * with live A2A tasks/get & message/send. Never fabricates mock data in prod.
+ * Enquêtes du moteur `investigation/` de Kex-anHarness (`/api/agent/investigations`), pas des
+ * tâches de conversation A2A : une enquête a un cycle de vie (reçue, triée, hypothèses, diagnostic,
+ * confirmation) qu'une tâche de chat n'a pas. Le moteur est optionnel côté serveur
+ * (`kex.agent.investigation.enabled`) : désactivé, la liste reste vide.
  */
 @Singleton
 class ProdInvestigationRepository @Inject constructor(
-    private val api: KexMobileApi,
-    private val a2aClient: A2aClient,
+    private val api: KexAgentApi,
     private val cacheDao: SnapshotCacheDao,
     private val singleFlight: SingleFlightStore,
-    private val runtimeContext: RuntimeNetworkContext,
-    private val idempotencyKeyGenerator: IdempotencyKeyGenerator
+    private val runtimeContext: RuntimeNetworkContext
 ) : InvestigationRepository {
 
     override fun observeInvestigations(environment: KexEnvironment): Flow<List<Investigation>> = flow {
-        val cacheKey = "investigations_${environment.code}"
-        val remote = runCatching {
-            singleFlight.fetch(cacheKey) { api.getInvestigations() }
-        }.getOrNull()
-
-        if (remote != null) {
-            cacheDao.upsert(
-                CachedSnapshotEntity(
-                    cacheKey = cacheKey,
-                    environmentCode = environment.code,
-                    payloadJson = singleFlight.encodeOffMain(remote),
-                    serverTimestampEpochMs = remote.maxOfOrNull { it.serverTimestampEpochMs }
-                        ?: System.currentTimeMillis(),
-                    fetchedAtEpochMs = System.currentTimeMillis()
-                )
-            )
-            emit(remote)
-        } else {
-            val cached = cacheDao.get(cacheKey)?.let {
-                singleFlight.decodeOffMain<List<Investigation>>(it.payloadJson)
-            }
-            emit(cached.orEmpty())
+        val investigations = singleFlight.fetchCached<List<Investigation>>(
+            cacheDao = cacheDao,
+            cacheKey = "investigations_${environment.code}",
+            environmentCode = environment.code,
+            serverTimestamp = { list -> list.maxOfOrNull { it.serverTimestampEpochMs } ?: System.currentTimeMillis() }
+        ) {
+            val now = System.currentTimeMillis()
+            api.getInvestigations().map { KexAgentMapper.toInvestigation(it, environment, now) }
         }
+        emit(investigations.orEmpty())
     }
 
     override fun observeInvestigation(investigationId: String): Flow<Investigation?> = flow {
-        val a2aTask = a2aClient.getTask(investigationId).getOrNull()
-        if (a2aTask != null) {
-            emit(
-                A2aEpistemicMapper.mapA2aTaskToInvestigation(
-                    task = a2aTask,
-                    environment = runtimeContext.environment,
-                    nowEpochMs = System.currentTimeMillis()
-                )
-            )
-            return@flow
-        }
         val remote = runCatching {
-            singleFlight.fetch("investigation_$investigationId") {
-                api.getInvestigationDetail(investigationId)
-            }
+            singleFlight.fetch("investigation_$investigationId") { api.getInvestigation(investigationId) }
         }.getOrNull()
-        emit(remote)
+        emit(remote?.let { KexAgentMapper.toInvestigation(it, runtimeContext.environment, System.currentTimeMillis()) })
     }
 
+    /** Le serveur ne relance qu'une enquête reçue ou triée ; au-delà, il refuse et l'état reste affiché. */
     override suspend fun retryInvestigation(investigationId: String) {
-        a2aClient.sendMessage(
-            prompt = "Relancer l'investigation $investigationId",
-            taskId = investigationId,
-            idempotencyKey = idempotencyKeyGenerator.generate("retry")
-        )
+        runCatching { api.runInvestigation(investigationId) }
     }
 
     override suspend fun requestNewInvestigation(objective: String, incidentId: String?) {
-        val key = idempotencyKeyGenerator.generate("inv")
-        val metadata = buildMap {
-            put("objective", objective)
-            incidentId?.let { put("incident_id", it) }
-        }
-        val a2aResult = a2aClient.sendMessage(
-            prompt = objective,
-            metadata = metadata,
-            idempotencyKey = key
-        )
-        if (a2aResult.isSuccess) return
-
         runCatching {
-            api.requestInvestigation(
-                idempotencyKey = key,
-                payload = CreateInvestigationPayload(objective = objective, incidentId = incidentId)
+            val ingestion = api.openInvestigation(
+                OpenInvestigationRequestDto(
+                    source = SOURCE,
+                    alertName = objective,
+                    scope = incidentId?.let { mapOf("incident_id" to it) }.orEmpty(),
+                    alert = buildMap {
+                        put("objective", objective)
+                        incidentId?.let { put("incident_id", it) }
+                    }
+                )
             )
+            // Une enquête déjà ouverte pour la même alerte est rattachée, pas relancée.
+            if (!ingestion.duplicate && ingestion.correlated == null) {
+                api.runInvestigation(ingestion.investigation.id)
+            }
         }
+    }
+
+    companion object {
+        private const val SOURCE = "kex-pocket"
     }
 }

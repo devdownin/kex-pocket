@@ -1,12 +1,8 @@
 package com.kex.pocket.core.network
 
-import com.kex.pocket.core.model.ActionLifecycleSteps
 import com.kex.pocket.core.model.ConnectionState
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -105,32 +101,6 @@ class NetworkResilienceTest {
         assertEquals(2, refreshCalls.get())
     }
 
-    @OptIn(ExperimentalSerializationApi::class)
-    @Test
-    fun `REST SnakeCase Json deserializes OpenAPI snake_case payloads`() {
-        val restJson = Json {
-            namingStrategy = JsonNamingStrategy.SnakeCase
-            ignoreUnknownKeys = true
-        }
-        val payload = """
-            {
-              "proposed_at": "08:40",
-              "approved_at": "08:42",
-              "executed_at": "08:43",
-              "verified_at": "08:45",
-              "actor_name": "sre-op-01",
-              "idempotency_key": "idem-901"
-            }
-        """.trimIndent()
-
-        val steps = restJson.decodeFromString<ActionLifecycleSteps>(payload)
-        assertEquals("08:40", steps.proposedAt)
-        assertEquals("08:42", steps.approvedAt)
-        assertEquals("sre-op-01", steps.actorName)
-        assertEquals("idem-901", steps.idempotencyKey)
-        assertTrue(steps.isVerified)
-    }
-
     @Test
     fun `SseEventClient stops cleanly on terminal 401 without looping`() = runTest {
         server.enqueue(MockResponse().setResponseCode(401))
@@ -138,7 +108,7 @@ class NetworkResilienceTest {
         val states = mutableListOf<ConnectionState>()
 
         val events = sseClient.streamEvents(
-            url = server.url("/mobile/v1/events").toString(),
+            url = server.url("/events").toString(),
             onConnectionStateChanged = { states.add(it) }
         ).toList()
 

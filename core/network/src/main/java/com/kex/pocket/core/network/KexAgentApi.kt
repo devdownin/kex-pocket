@@ -1,0 +1,261 @@
+package com.kex.pocket.core.network
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+
+/**
+ * L'API REST de Kex-anHarness, telle qu'elle existe (`/api/agent/...`). Les DTO reprennent les
+ * records Java du serveur, champ pour champ, en ne gardant que ce que l'app lit : la supervision
+ * est en camelCase, les investigations en snake_case là où le serveur pose un `@JsonProperty`.
+ *
+ * Elle remplace un contrat `/mobile/v1` que le serveur n'a jamais exposé.
+ */
+interface KexAgentApi {
+    @GET("api/agent/supervision/overview")
+    suspend fun getOverview(): SupervisionOverviewDto
+
+    /** Léger : sert de battement de cœur à la place du flux SSE qui n'existe pas côté serveur. */
+    @GET("api/agent/supervision/status")
+    suspend fun getStatus(): AgentStatusDto
+
+    /** Niveau N0–N3 déclaré par capacité ; une valeur nulle veut dire « non déclaré ». */
+    @GET("api/agent/supervision/risks")
+    suspend fun getRisks(): Map<String, String?>
+
+    @POST("api/agent/supervision/pause")
+    suspend fun pauseSupervision(): AgentStatusDto
+
+    @POST("api/agent/supervision/resume")
+    suspend fun resumeSupervision(): AgentStatusDto
+
+    /** Dédupliquées et priorisées côté serveur : c'est ce que l'app présente comme incidents. */
+    @GET("api/agent/supervision/alerts")
+    suspend fun getAlerts(): List<AlertDto>
+
+    /** Toutes les décisions (en attente et résolues) : le cycle de vie d'une action s'y lit. */
+    @GET("api/agent/supervision/decisions")
+    suspend fun getDecisions(): List<DecisionDto>
+
+    @POST("api/agent/supervision/decisions/{id}/approve")
+    suspend fun approveDecision(@Path("id") decisionId: String): DecisionDto
+
+    @POST("api/agent/supervision/decisions/{id}/reject")
+    suspend fun rejectDecision(
+        @Path("id") decisionId: String,
+        @Body payload: RejectionRequestDto
+    ): DecisionDto
+
+    @GET("api/agent/supervision/audit")
+    suspend fun getAudit(): List<AuditEntryDto>
+
+    /** Moteur d'enquête (`kex.agent.investigation.enabled`) : 404 quand il est désactivé. */
+    @GET("api/agent/investigations")
+    suspend fun getInvestigations(): List<InvestigationSummaryDto>
+
+    @GET("api/agent/investigations/{id}")
+    suspend fun getInvestigation(@Path("id") investigationId: String): InvestigationDto
+
+    @POST("api/agent/investigations")
+    suspend fun openInvestigation(@Body payload: OpenInvestigationRequestDto): InvestigationIngestionDto
+
+    /** 202 : la boucle part en arrière-plan ; seule une enquête reçue ou triée peut être lancée. */
+    @POST("api/agent/investigations/{id}/run")
+    suspend fun runInvestigation(@Path("id") investigationId: String): InvestigationDto
+}
+
+@Serializable
+data class SupervisionOverviewDto(
+    val agent: AgentStatusDto,
+    val processesMonitored: Int = 0,
+    val processesOk: Int = 0,
+    val processesWarning: Int = 0,
+    val processesError: Int = 0,
+    val processesUnknown: Int = 0,
+    val anomaliesDetected: Int = 0,
+    val pendingApprovals: Int = 0,
+    val processes: List<ProcessSnapshotDto> = emptyList(),
+    val alerts: List<AlertDto> = emptyList(),
+    val pending: List<DecisionDto> = emptyList(),
+    val incidents: List<CorrelatedIncidentDto> = emptyList()
+)
+
+@Serializable
+data class AgentStatusDto(
+    val state: String = "UNKNOWN",
+    val mode: String? = null,
+    val paused: Boolean = false,
+    val analysing: Boolean = false,
+    val lastCycleAt: String? = null,
+    val lastCycleId: String? = null,
+    val staleSince: String? = null,
+    val stateReason: String? = null
+)
+
+@Serializable
+data class ProcessSnapshotDto(
+    val processId: String,
+    val name: String? = null,
+    val state: String = "UNKNOWN",
+    val lastRun: String? = null,
+    val durationMillis: Long? = null,
+    val delayMillis: Long? = null,
+    val note: String? = null
+)
+
+@Serializable
+data class ObservationDto(
+    val label: String? = null,
+    val value: String? = null,
+    val tool: String? = null
+)
+
+@Serializable
+data class AlertDto(
+    val id: String,
+    val processId: String? = null,
+    val processName: String? = null,
+    val title: String? = null,
+    val severity: String = "UNKNOWN",
+    val occurrences: Int = 0,
+    val firstSeenAt: String? = null,
+    val lastSeenAt: String? = null,
+    val observations: List<ObservationDto> = emptyList(),
+    val analysis: String? = null,
+    val probableCause: String? = null,
+    val confidence: Double? = null,
+    val recommendation: String? = null,
+    val capability: String? = null,
+    val pendingDecisionId: String? = null,
+    val decisionIds: List<String> = emptyList()
+)
+
+@Serializable
+data class DecisionDto(
+    val id: String,
+    val cycleId: String? = null,
+    val anomalyId: String? = null,
+    val processId: String? = null,
+    val processName: String? = null,
+    val capability: String? = null,
+    val objective: String? = null,
+    val context: String? = null,
+    val action: String? = null,
+    val observations: List<ObservationDto> = emptyList(),
+    val estimatedImpact: String? = null,
+    val confidence: Double? = null,
+    val status: String = "PENDING_APPROVAL",
+    val result: String? = null,
+    val correlationId: String? = null,
+    val resolvedBy: String? = null,
+    val decidedAt: String? = null,
+    val resolvedAt: String? = null,
+    val expiresAt: String? = null
+)
+
+@Serializable
+data class CorrelatedIncidentDto(
+    val cycleId: String? = null,
+    val detectedAt: String? = null,
+    val processCount: Int = 0,
+    val processNames: List<String> = emptyList(),
+    val severity: String = "UNKNOWN",
+    val titles: List<String> = emptyList(),
+    val alertIds: List<String> = emptyList()
+)
+
+@Serializable
+data class RejectionRequestDto(val reason: String? = null)
+
+@Serializable
+data class AuditEntryDto(
+    val id: String,
+    val at: String? = null,
+    val actor: String? = null,
+    val action: String? = null,
+    val processId: String? = null,
+    val decisionId: String? = null,
+    val reason: String? = null,
+    val result: String? = null,
+    val correlationId: String? = null
+)
+
+@Serializable
+data class InvestigationSummaryDto(
+    val id: String,
+    val state: String = "INGESTED",
+    // Le serveur publie ces deux champs tels que l'alerte les portait : texte le plus souvent.
+    @SerialName("alert_name") val alertName: JsonElement? = null,
+    val source: JsonElement? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("tool_calls") val toolCalls: Int = 0,
+    val tokens: Long = 0,
+    val hypotheses: Int = 0,
+    val diagnosis: String? = null
+)
+
+@Serializable
+data class InvestigationDto(
+    val id: String,
+    val state: String = "INGESTED",
+    val alert: JsonObject? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("tool_calls") val toolCalls: Int = 0,
+    val tokens: Long = 0,
+    val hypotheses: List<HypothesisDto> = emptyList(),
+    val observations: List<ToolObservationDto> = emptyList(),
+    val events: List<InvestigationEventDto> = emptyList(),
+    val diagnosis: String? = null
+)
+
+@Serializable
+data class HypothesisDto(
+    @SerialName("hypothesis_id") val hypothesisId: String? = null,
+    val statement: String? = null,
+    val status: String? = null,
+    @SerialName("confidence_score") val confidenceScore: Double? = null
+)
+
+@Serializable
+data class ToolObservationDto(
+    @SerialName("evidence_id") val evidenceId: String? = null,
+    val tool: String? = null,
+    val source: String? = null,
+    val status: String? = null,
+    @SerialName("executed_at") val executedAt: String? = null,
+    val measured: Boolean = false,
+    @SerialName("stop_reason") val stopReason: String? = null
+)
+
+@Serializable
+data class InvestigationEventDto(
+    val from: String? = null,
+    val to: String? = null,
+    val at: String? = null,
+    val reason: String? = null
+)
+
+@Serializable
+data class OpenInvestigationRequestDto(
+    val source: String,
+    @SerialName("alert_name") val alertName: String,
+    val scope: Map<String, String> = emptyMap(),
+    val alert: Map<String, String> = emptyMap()
+)
+
+@Serializable
+data class InvestigationIngestionDto(
+    val investigation: InvestigationDto,
+    val duplicate: Boolean = false,
+    val correlated: String? = null
+)
+
+/** Le code HTTP d'un échec Retrofit, sans exposer Retrofit aux modules qui appellent l'API. */
+fun Throwable.httpStatusOrNull(): Int? = (this as? retrofit2.HttpException)?.code()
