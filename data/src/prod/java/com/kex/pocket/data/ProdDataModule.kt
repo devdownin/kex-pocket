@@ -12,17 +12,13 @@ import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.NotificationEntry
 import com.kex.pocket.core.model.OverviewSnapshot
-import com.kex.pocket.core.model.SseEvent
 import com.kex.pocket.core.model.UserRole
-import com.kex.pocket.core.network.ActionDecisionPayload
-import com.kex.pocket.core.network.KexBackendConfig
-import com.kex.pocket.core.network.KexMobileApi
-import com.kex.pocket.core.network.PushTokenPayload
+import com.kex.pocket.core.network.KexAgentApi
+import com.kex.pocket.core.network.KexAgentMapper
+import com.kex.pocket.core.network.RejectionRequestDto
 import com.kex.pocket.core.network.RuntimeNetworkContext
-import com.kex.pocket.core.network.SseEventClient
-import com.kex.pocket.core.security.IdempotencyKeyGenerator
+import com.kex.pocket.core.network.httpStatusOrNull
 import com.kex.pocket.core.security.SecureTokenStorage
-import com.kex.pocket.domain.SseEventDeduplicator
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -47,18 +43,21 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Session prod. Kex-anHarness n'expose pas de flux d'événements global : la fraîcheur et l'état de
+ * connexion viennent d'un battement de cœur sur `GET /api/agent/supervision/status` toutes les 30 s.
+ * 401/403 passent hors ligne (clé absente ou refusée), une erreur réseau en reconnexion.
+ */
 @Singleton
 class ProdSessionRepository @Inject constructor(
     private val preferencesStore: UserPreferencesStore,
     private val secureTokenStorage: SecureTokenStorage,
     private val runtimeContext: RuntimeNetworkContext,
-    private val sseEventClient: SseEventClient,
-    private val cacheDao: SnapshotCacheDao,
-    private val config: KexBackendConfig
+    private val api: KexAgentApi,
+    private val cacheDao: SnapshotCacheDao
 ) : KexSessionRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val deduplicator = SseEventDeduplicator()
     private val networkConnection = MutableStateFlow(ConnectionState.RECONNECTING)
     private val _lastSyncedEpochMs = MutableStateFlow(System.currentTimeMillis())
     private val _freshnessTick = MutableStateFlow(0L)
@@ -77,16 +76,20 @@ class ProdSessionRepository @Inject constructor(
     override val lastSyncedEpochMs: Flow<Long> =
         combine(_lastSyncedEpochMs, _freshnessTick) { lastSync, _ -> lastSync }
 
-    fun observeServerEvents(): Flow<SseEvent> =
-        sseEventClient.streamEvents(
-            url = "${config.apiBaseUrl.trimEnd('/')}/mobile/v1/events",
-            initialLastEventId = deduplicator.lastEventId,
-            onConnectionStateChanged = { state -> networkConnection.value = state }
-        ).onEach { event ->
-            if (deduplicator.accept(event)) {
-                _lastSyncedEpochMs.value = event.timestampEpochMs
+    internal suspend fun heartbeat() {
+        networkConnection.value = runCatching { api.getStatus() }.fold(
+            onSuccess = {
+                _lastSyncedEpochMs.value = System.currentTimeMillis()
+                ConnectionState.LIVE
+            },
+            onFailure = { error ->
+                when (error.httpStatusOrNull()) {
+                    401, 403 -> ConnectionState.OFFLINE
+                    else -> ConnectionState.RECONNECTING
+                }
             }
-        }
+        )
+    }
 
     override fun startForegroundSync() {
         if (foregroundSyncJob?.isActive == true) return
@@ -94,13 +97,11 @@ class ProdSessionRepository @Inject constructor(
             runCatching {
                 cacheDao.purgeOlderThan(System.currentTimeMillis() - CACHE_TTL_MS)
             }
-            launch {
-                while (isActive) {
-                    delay(FRESHNESS_TICK_MS)
-                    _freshnessTick.value = System.currentTimeMillis()
-                }
+            while (isActive) {
+                heartbeat()
+                _freshnessTick.value = System.currentTimeMillis()
+                delay(FRESHNESS_TICK_MS)
             }
-            observeServerEvents().collect { /* updates connectionState & lastSyncedEpochMs */ }
         }
     }
 
@@ -126,6 +127,14 @@ class ProdSessionRepository @Inject constructor(
         preferencesStore.setUserRole(role)
     }
 
+    /** Clé d'API Kex-anHarness (ou jeton OIDC), chiffrée dans le Keystore, envoyée en Bearer. */
+    override suspend fun setApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        secureTokenStorage.saveToken(ACCESS_TOKEN_KEY, trimmed)
+        runtimeContext.accessToken = trimmed.ifBlank { null }
+        heartbeat()
+    }
+
     companion object {
         private const val ACCESS_TOKEN_KEY = "access_token"
         private const val CACHE_TTL_MS = 24L * 60L * 60L * 1_000L
@@ -133,13 +142,36 @@ class ProdSessionRepository @Inject constructor(
     }
 }
 
+/** Lecture réseau puis cache Room ; hors réseau, le dernier instantané en cache. */
+internal suspend inline fun <reified T> SingleFlightStore.fetchCached(
+    cacheDao: SnapshotCacheDao,
+    cacheKey: String,
+    environmentCode: String,
+    noinline serverTimestamp: (T) -> Long,
+    noinline block: suspend () -> T
+): T? {
+    val remote = runCatching { fetch(cacheKey, block) }.getOrNull()
+    if (remote != null) {
+        cacheDao.upsert(
+            CachedSnapshotEntity(
+                cacheKey = cacheKey,
+                environmentCode = environmentCode,
+                payloadJson = encodeOffMain(remote),
+                serverTimestampEpochMs = serverTimestamp(remote),
+                fetchedAtEpochMs = System.currentTimeMillis()
+            )
+        )
+        return remote
+    }
+    return cacheDao.get(cacheKey)?.let { decodeOffMain<T>(it.payloadJson) }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class ProdSupervisionRepository @Inject constructor(
-    private val api: KexMobileApi,
+    private val api: KexAgentApi,
     private val cacheDao: SnapshotCacheDao,
-    private val singleFlight: SingleFlightStore,
-    private val idempotencyKeyGenerator: IdempotencyKeyGenerator
+    private val singleFlight: SingleFlightStore
 ) : SupervisionRepository {
 
     private val refreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -149,43 +181,26 @@ class ProdSupervisionRepository @Inject constructor(
     override fun observeOverview(environment: KexEnvironment): Flow<OverviewSnapshot> =
         refreshTrigger.onStart { emit(Unit) }.flatMapLatest {
             flow {
-                val cacheKey = "overview_${environment.code}"
-                val remote = runCatching {
-                    singleFlight.fetch(cacheKey) { api.getOverview() }
-                }.getOrNull()
-
-                if (remote != null) {
-                    lastOverview = remote
-                    cacheDao.upsert(
-                        CachedSnapshotEntity(
-                            cacheKey = cacheKey,
-                            environmentCode = environment.code,
-                            payloadJson = singleFlight.encodeOffMain(remote),
-                            serverTimestampEpochMs = remote.serverTimestampEpochMs,
-                            fetchedAtEpochMs = System.currentTimeMillis()
-                        )
-                    )
-                    emit(remote)
-                } else {
-                    val cached = cacheDao.get(cacheKey)?.let {
-                        singleFlight.decodeOffMain<OverviewSnapshot>(it.payloadJson)
-                    }
-                    if (cached != null) {
-                        lastOverview = cached
-                        emit(cached)
-                    }
+                val snapshot = singleFlight.fetchCached<OverviewSnapshot>(
+                    cacheDao = cacheDao,
+                    cacheKey = "overview_${environment.code}",
+                    environmentCode = environment.code,
+                    serverTimestamp = { it.serverTimestampEpochMs }
+                ) {
+                    KexAgentMapper.toOverview(api.getOverview(), environment, System.currentTimeMillis())
+                }
+                if (snapshot != null) {
+                    lastOverview = snapshot
+                    emit(snapshot)
                 }
             }
         }
 
+    /** Kex-anHarness n'a qu'un superviseur : la pause est globale, quel que soit l'agent touché. */
     override suspend fun toggleAgentPause(agentId: String) {
         val isPaused = lastOverview?.agents?.firstOrNull { it.id == agentId }?.state == AgentState.PAUSED
         runCatching {
-            if (isPaused) {
-                api.resumeAgent(agentId, idempotencyKeyGenerator.generate("resume"))
-            } else {
-                api.pauseAgent(agentId, idempotencyKeyGenerator.generate("pause"))
-            }
+            if (isPaused) api.resumeSupervision() else api.pauseSupervision()
         }.onSuccess {
             refreshTrigger.tryEmit(Unit)
         }
@@ -196,53 +211,47 @@ class ProdSupervisionRepository @Inject constructor(
     }
 }
 
+/** Les incidents de l'app sont les alertes de la supervision : dédupliquées et priorisées par le serveur. */
 @Singleton
 class ProdIncidentRepository @Inject constructor(
-    private val api: KexMobileApi,
+    private val api: KexAgentApi,
     private val cacheDao: SnapshotCacheDao,
-    private val singleFlight: SingleFlightStore
+    private val singleFlight: SingleFlightStore,
+    private val runtimeContext: RuntimeNetworkContext
 ) : IncidentRepository {
 
     override fun observeIncidents(environment: KexEnvironment): Flow<List<Incident>> = flow {
-        val cacheKey = "incidents_${environment.code}"
-        val remote = runCatching {
-            singleFlight.fetch(cacheKey) { api.getIncidents() }
-        }.getOrNull()
-
-        if (remote != null) {
-            cacheDao.upsert(
-                CachedSnapshotEntity(
-                    cacheKey = cacheKey,
-                    environmentCode = environment.code,
-                    payloadJson = singleFlight.encodeOffMain(remote),
-                    serverTimestampEpochMs = remote.maxOfOrNull { it.serverTimestampEpochMs }
-                        ?: System.currentTimeMillis(),
-                    fetchedAtEpochMs = System.currentTimeMillis()
-                )
-            )
-            emit(remote)
-        } else {
-            val cached = cacheDao.get(cacheKey)?.let {
-                singleFlight.decodeOffMain<List<Incident>>(it.payloadJson)
-            }
-            emit(cached.orEmpty())
+        val incidents = singleFlight.fetchCached<List<Incident>>(
+            cacheDao = cacheDao,
+            cacheKey = "incidents_${environment.code}",
+            environmentCode = environment.code,
+            serverTimestamp = { list -> list.maxOfOrNull { it.serverTimestampEpochMs } ?: System.currentTimeMillis() }
+        ) {
+            val now = System.currentTimeMillis()
+            api.getAlerts().map { KexAgentMapper.toIncident(it, environment, now) }
         }
+        emit(incidents.orEmpty())
     }
 
     override fun observeIncident(incidentId: String): Flow<Incident?> = flow {
+        val now = System.currentTimeMillis()
         val remote = runCatching {
-            singleFlight.fetch("incident_$incidentId") { api.getIncidentDetail(incidentId) }
+            singleFlight.fetch("alerts") { api.getAlerts() }
         }.getOrNull()
-        emit(remote)
+        emit(
+            remote?.firstOrNull { it.id == incidentId }
+                ?.let { KexAgentMapper.toIncident(it, runtimeContext.environment, now) }
+        )
     }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class ProdActionRepository @Inject constructor(
-    private val api: KexMobileApi,
+    private val api: KexAgentApi,
     private val cacheDao: SnapshotCacheDao,
-    private val singleFlight: SingleFlightStore
+    private val singleFlight: SingleFlightStore,
+    private val runtimeContext: RuntimeNetworkContext
 ) : ActionRepository {
 
     private val refreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -250,70 +259,52 @@ class ProdActionRepository @Inject constructor(
     override fun observeActions(environment: KexEnvironment): Flow<List<ActionProposal>> =
         refreshTrigger.onStart { emit(Unit) }.flatMapLatest {
             flow {
-                val cacheKey = "actions_${environment.code}"
-                val remote = runCatching {
-                    singleFlight.fetch(cacheKey) { api.getActions() }
-                }.getOrNull()
-
-                if (remote != null) {
-                    cacheDao.upsert(
-                        CachedSnapshotEntity(
-                            cacheKey = cacheKey,
-                            environmentCode = environment.code,
-                            payloadJson = singleFlight.encodeOffMain(remote),
-                            serverTimestampEpochMs = remote.maxOfOrNull { it.serverTimestampEpochMs }
-                                ?: System.currentTimeMillis(),
-                            fetchedAtEpochMs = System.currentTimeMillis()
-                        )
-                    )
-                    emit(remote)
-                } else {
-                    val cached = cacheDao.get(cacheKey)?.let {
-                        singleFlight.decodeOffMain<List<ActionProposal>>(it.payloadJson)
-                    }
-                    emit(cached.orEmpty())
+                val actions = singleFlight.fetchCached<List<ActionProposal>>(
+                    cacheDao = cacheDao,
+                    cacheKey = "actions_${environment.code}",
+                    environmentCode = environment.code,
+                    serverTimestamp = { list -> list.maxOfOrNull { it.serverTimestampEpochMs } ?: System.currentTimeMillis() }
+                ) {
+                    val now = System.currentTimeMillis()
+                    val decisions = api.getDecisions()
+                    // Le risque est déclaré par capacité ; une liste illisible laisse « non déclaré ».
+                    val risks = runCatching { api.getRisks() }.getOrDefault(emptyMap())
+                    val alertsByDecision = runCatching { api.getAlerts() }.getOrDefault(emptyList())
+                        .flatMap { alert -> (alert.decisionIds + listOfNotNull(alert.pendingDecisionId)).map { it to alert.id } }
+                        .toMap()
+                    decisions.map { KexAgentMapper.toAction(it, risks, alertsByDecision[it.id], environment, now) }
                 }
+                emit(actions.orEmpty())
             }
         }
 
     override fun observeAuditLog(): Flow<List<AuditEntry>> =
         refreshTrigger.onStart { emit(Unit) }.flatMapLatest {
             flow {
-                val cacheKey = "audit_log"
-                val remote = runCatching {
-                    singleFlight.fetch(cacheKey) { api.getAuditLog(limit = DEFAULT_AUDIT_LIMIT) }
-                }.getOrNull()
-
-                if (remote != null) {
-                    cacheDao.upsert(
-                        CachedSnapshotEntity(
-                            cacheKey = cacheKey,
-                            environmentCode = "GLOBAL",
-                            payloadJson = singleFlight.encodeOffMain(remote),
-                            serverTimestampEpochMs = System.currentTimeMillis(),
-                            fetchedAtEpochMs = System.currentTimeMillis()
-                        )
-                    )
-                    emit(remote)
-                } else {
-                    val cached = cacheDao.get(cacheKey)?.let {
-                        singleFlight.decodeOffMain<List<AuditEntry>>(it.payloadJson)
-                    }
-                    emit(cached.orEmpty())
+                val environment = runtimeContext.environment
+                val entries = singleFlight.fetchCached<List<AuditEntry>>(
+                    cacheDao = cacheDao,
+                    cacheKey = "audit_log",
+                    environmentCode = "GLOBAL",
+                    serverTimestamp = { System.currentTimeMillis() }
+                ) {
+                    api.getAudit().takeLast(DEFAULT_AUDIT_LIMIT).reversed()
+                        .map { KexAgentMapper.toAuditEntry(it, environment) }
                 }
+                emit(entries.orEmpty())
             }
         }
 
+    /**
+     * L'approbation est celle d'un humain authentifié : le serveur inscrit l'acteur du jeton. La
+     * vérification biométrique reste un garde local, que le serveur ne reçoit ni ne vérifie.
+     */
     override suspend fun approveAction(
         actionId: String,
         idempotencyKey: String,
         biometricVerified: Boolean
     ): Result<Unit> = runCatching {
-        api.approveAction(
-            actionId = actionId,
-            idempotencyKey = idempotencyKey,
-            payload = ActionDecisionPayload(biometricVerified = biometricVerified)
-        )
+        api.approveDecision(actionId)
         refreshTrigger.tryEmit(Unit)
     }
 
@@ -322,11 +313,7 @@ class ProdActionRepository @Inject constructor(
         idempotencyKey: String,
         reason: String?
     ): Result<Unit> = runCatching {
-        api.rejectAction(
-            actionId = actionId,
-            idempotencyKey = idempotencyKey,
-            payload = ActionDecisionPayload(reason = reason)
-        )
+        api.rejectDecision(actionId, RejectionRequestDto(reason = reason))
         refreshTrigger.tryEmit(Unit)
     }
 
@@ -335,10 +322,9 @@ class ProdActionRepository @Inject constructor(
     }
 }
 
+/** Kex-anHarness ne pousse pas de notification mobile : la liste reste locale. */
 @Singleton
-class ProdNotificationRepository @Inject constructor(
-    private val api: KexMobileApi
-) : NotificationRepository {
+class ProdNotificationRepository @Inject constructor() : NotificationRepository {
 
     private val _notifications = MutableStateFlow<List<NotificationEntry>>(emptyList())
     override val notifications: Flow<List<NotificationEntry>> = _notifications.asStateFlow()
@@ -351,10 +337,6 @@ class ProdNotificationRepository @Inject constructor(
 
     override suspend fun markAllRead() {
         _notifications.value = _notifications.value.map { it.copy(isRead = true) }
-    }
-
-    suspend fun registerPushToken(deviceId: String, fcmToken: String): Result<Unit> = runCatching {
-        api.registerPushToken(deviceId, PushTokenPayload(fcmToken = fcmToken))
     }
 }
 

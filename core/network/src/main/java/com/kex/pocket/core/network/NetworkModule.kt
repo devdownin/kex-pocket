@@ -6,9 +6,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -35,17 +33,6 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideJson(): Json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-        isLenient = true
-    }
-
-    @OptIn(ExperimentalSerializationApi::class)
-    @Provides
-    @Singleton
-    @Named("restJson")
-    fun provideRestJson(): Json = Json {
-        namingStrategy = JsonNamingStrategy.SnakeCase
         ignoreUnknownKeys = true
         encodeDefaults = true
         isLenient = true
@@ -93,16 +80,16 @@ object NetworkModule {
     @Singleton
     fun provideRetrofit(
         okHttpClient: OkHttpClient,
-        @Named("restJson") restJson: Json,
+        json: Json,
         config: KexBackendConfig
     ): Retrofit = Retrofit.Builder()
         .baseUrl(config.apiBaseUrl)
         .client(okHttpClient)
-        .addConverterFactory(restJson.asConverterFactory("application/json".toMediaType()))
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
 
     @Provides
     @Singleton
-    fun provideKexMobileApi(retrofit: Retrofit): KexMobileApi =
-        retrofit.create(KexMobileApi::class.java)
+    fun provideKexAgentApi(retrofit: Retrofit): KexAgentApi =
+        retrofit.create(KexAgentApi::class.java)
 }

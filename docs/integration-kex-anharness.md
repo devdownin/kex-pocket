@@ -1,83 +1,101 @@
-# Intégration Kex Pocket ↔ Kex-anHarness (Architecture Hybride REST/SSE + A2A)
+# Intégration Kex Pocket ↔ Kex-anHarness
 
-## 1. Vue d'ensemble (Variante 2 — Hybride)
+## 1. Vue d'ensemble
 
-`kex-pocket` (`com.kex.pocket`) s'intègre avec `kex-anharness` via deux plans complémentaires tout en conservant le principe **zéro logique d'agent embarquée** :
+`kex-pocket` (`com.kex.pocket`, flavor `prod`) parle à Kex-anHarness par deux plans, tous deux
+ceux que le serveur expose réellement. Aucune logique d'agent n'est embarquée.
 
 ```text
 Kex Pocket (Android 15+, flavor prod)
- ├── REST + SSE (/mobile/v1) ──▶ Supervision, Incidents, Actions/Gouvernance, Audit, Push FCM
- │   • AuthTokenInterceptor (Bearer JWT depuis Android Keystore AES-GCM)
- │   • EnvironmentHeaderInterceptor (X-Environment, X-Tenant-Id)
- │   • SseEventClient (Last-Event-ID + reconnexion exponentielle 1s..30s + SseEventDeduplicator)
+ ├── REST (/api/agent/...) ──▶ supervision, alertes, décisions, audit, enquêtes
+ │   • Authorization: Bearer <clé d'API Kex-anHarness ou jeton OIDC>
+ │   • battement de cœur GET /api/agent/supervision/status toutes les 30 s (fraîcheur, état réseau)
  │
- └── A2A Client (JSON-RPC 2.0 + SSE) ──▶ Agent IA & Investigations
-     • GET /.well-known/agent.json  (Agent Card → QuickPrompts & ContextBanner)
-     • POST /  method="message/stream" (dialogue streaming SSE → AgentMessage)
-     • POST /  method="message/send"   (repli unaire / déclenchement d'investigation)
-     • POST /  method="tasks/get" & "tasks/cancel" (suivi temps réel des investigations)
+ └── A2A v1.0 (JSON-RPC 2.0) ──▶ dialogue avec l'agent
+     • GET  /.well-known/agent-card.json      (carte : nom, compétences → QuickPrompts)
+     • POST /api/agent/a2a/v1  SendStreamingMessage  (réponse en text/event-stream)
+     • POST /api/agent/a2a/v1  SendMessage           (repli unaire)
+     • POST /api/agent/a2a/v1  GetTask / CancelTask / SubscribeToTask
 ```
 
-## 2. Configuration des URLs backend (Gradle)
+Le contrat REST consommé est dans [`api-contract.yaml`](api-contract.yaml) : il recopie les
+contrôleurs du serveur (`SupervisionController`, `InvestigationController`) et ne garde que ce que
+l'app lit.
 
-Les URLs sont injectées dans `BuildConfig` du module `:core:network` via propriétés Gradle (surchargeables en CI ou localement dans `gradle.properties`) :
+## 2. Configuration
 
 ```bash
 ./gradlew :app:assembleProdDebug \
-  -PkexApiBaseUrl=https://api.votre-domaine.tld/ \
-  -PkexA2aBaseUrl=https://a2a.votre-domaine.tld/
+  -PkexApiBaseUrl=https://kex.example.org/ \
+  -PkexA2aBaseUrl=https://kex.example.org/
 ```
 
-Valeurs par défaut :
-- `kexApiBaseUrl` : `https://api.kex-anharness.internal/`
-- `kexA2aBaseUrl` : `https://a2a.kex-anharness.internal/`
+Les deux propriétés sont la **racine** du serveur. L'endpoint JSON-RPC est lu dans la carte
+(`supportedInterfaces`, binding `JSONRPC`, version 1.x) ; sans carte lisible, l'app prend
+`{racine}/api/agent/a2a/v1`. Une carte qui annonce une adresse de bouclage (le
+`kex.a2a.server.public-base-url` par défaut est `http://localhost:8081`) est ramenée sur l'origine
+configurée : vue du téléphone, `localhost` n'est pas le serveur.
 
-## 3. Contrat A2A attendu côté `kex-anharness`
+Côté serveur, il faut :
 
-### Découverte (`GET /.well-known/agent.json`)
-`ProdAgentRepository` interroge l'Agent Card pour alimenter la bannière de contexte (`AgentContextBanner`) et les suggestions rapides (`QuickPrompt`) à partir des `skills`.
+- `kex.a2a.server.enabled=true` pour le dialogue (désactivé par défaut) ;
+- `kex.agent.investigation.enabled=true` pour l'onglet Enquêtes (sinon la liste reste vide) ;
+- une clé d'API (`KEX_AGENT_API_KEY` ou `kex.agent.api-keys`) ou OIDC. Approuver, rejeter,
+  suspendre ou reprendre exige le rôle `OPERATOR` ou `ADMIN` ; le dialogue, `CHAT`.
 
-### Dialogue & Investigations (`POST /` JSON-RPC 2.0)
-- `message/stream` (`Accept: text/event-stream`) : émet des événements SSE contenant des `TaskStatusUpdateEvent` (`status`, `taskId`, `final`) et `TaskArtifactUpdateEvent` (`artifact`, `taskId`).
-- `message/send`, `tasks/get`, `tasks/cancel` (`Accept: application/json`) : retournent un objet `A2aTask` dans `result`.
+La clé se saisit dans l'app (pastille d'état en haut → « Clé d'API Kex-anHarness »). Elle est
+chiffrée par le Keystore (AES-256-GCM) et envoyée en `Authorization: Bearer`. Il n'y a pas encore de
+connexion OIDC (Authorization Code + PKCE) dans l'app.
 
-### Convention `DataPart` épistémique Kex
-Pour que le mobile affiche automatiquement les blocs épistémiques typés et le CTA d'approbation biométrique, un `part` de type `"data"` peut exposer :
+## 3. Correspondance des écrans
 
-```json
-{
-  "kind": "data",
-  "data": {
-    "epistemic_type": "RECOMMENDATION",
-    "source": "mcp-kafka",
-    "content": "Basculer la partition leader hors de broker-3.",
-    "action_id": "ACT-901",
-    "action_title": "Bascule Broker #3",
-    "button_label": "Ouvrir la validation"
-  }
-}
-```
+| Écran | Appel | Traduction |
+| :--- | :--- | :--- |
+| Supervision | `GET supervision/overview` | santé = part des processus mesurés à l'état OK ; aucun processus mesuré → `INDÉTERMINÉ` |
+| Pause / reprise | `POST supervision/pause` / `resume` | le serveur n'a qu'un superviseur : la pause est globale |
+| Incidents | `GET supervision/alerts` | une alerte dédupliquée = un incident ; `ERROR`→P1, `WARNING`→P2, `UNKNOWN`→P3 |
+| Actions | `GET supervision/decisions`, `GET supervision/risks` | une décision = une action ; N0–N1 faible, N2 modéré, N3 ou non déclaré élevé |
+| Approuver / rejeter | `POST supervision/decisions/{id}/approve` / `reject` | l'acteur est celui du jeton |
+| Audit | `GET supervision/audit` | 50 dernières entrées, plus récentes d'abord |
+| Enquêtes | `GET/POST investigations`, `GET investigations/{id}`, `POST investigations/{id}/run` | une étape = un appel d'outil observé |
+| Agent | A2A v1.0 | voir §4 |
 
-## 4. Mapping d'états A2A ↔ Domaine Kex Pocket
+Ce que le serveur ne fournit pas reste vide : séries lag/CPU/DLQ, topologie d'incident, push FCM,
+flux d'événements temps réel. Les graphes affichent « Données insuffisantes ».
 
-| État A2A (`A2aTaskState`) | `AgentState` | `InvestigationStatus` | Comportement UI |
-| :--- | :--- | :--- | :--- |
-| `submitted` | `INVESTIGATING` | `QUEUED` | Badge `A2A · Soumis` |
-| `working` | `INVESTIGATING` | `RUNNING` | Streaming temps réel des artefacts |
-| `input-required` | `WAITING_APPROVAL` | `WAITING_APPROVAL` | Affiche le CTA vers `:feature:actions` (`BiometricPrompt` + `Idempotency-Key` en PROD) |
-| `completed` | `ACTIVE` | `COMPLETED` | Progression 100 % et conclusion |
-| `failed` | `ERROR` | `FAILED` | Jamais confondu avec `VERIFIED` |
-| `canceled` | `PAUSED` | `INTERRUPTED` | Badge `A2A · Interrompu` |
+La vérification biométrique avant approbation reste un garde **local** : le serveur ne la reçoit
+pas. De même, `X-Environment`, `X-Tenant-Id` et `Idempotency-Key` sont envoyés mais ignorés par
+Kex-anHarness, qui déduit le locataire du jeton.
 
-## 5. Résilience, Performance & Fiabilité (Hardening)
-- **Pools OkHttp séparés** : client REST (`callTimeout = 30s`, cache HTTP 10 Mo pour `ETag`/`304`, `IdempotentRetryInterceptor` sur `GET` et requêtes avec `Idempotency-Key` sur `429`/`502`/`503`/`504`, `OAuthTokenAuthenticator` synchronisé sur `401`) et client `@Named("sse")` (`readTimeout = 0`, `pingInterval = 20s`, reconnexion sur `onClosed` + jitter complet, arrêt propre sur `401`/`403`/`404`).
-- **Contrat JSON aligné** : Retrofit `/mobile/v1` utilise `@Named("restJson")` (`JsonNamingStrategy.SnakeCase`) tandis que le client A2A utilise `Json` camelCase conforme JSON-RPC 2.0.
-- **Anti-amplification & Single-Flight** : `SingleFlightStore` déduplique les appels HTTP simultanés entre ViewModels et déporte la sérialisation Room sur `Dispatchers.Default` ; les ViewModels ne réagissent qu'aux changements d'environnement (`.map { it.environment }.distinctUntilChanged()`).
-- **Cycle de vie & Batterie** : `MainActivity` démarre/arrête le flux SSE + ticker de fraîcheur 30 s + purge Room TTL 24 h au passage foreground/background (`startForegroundSync()` / `stopForegroundSync()`).
-- **Streaming A2A robuste** : fusion incrémentale des `ArtifactUpdate` (`append = true`), réconciliation `tasks/get` sur coupure de stream, `tasks/cancel` sur changement de contexte, historique mémoire borné à 200 messages et zéro fallback silencieux sur le mock en `prod`.
+## 4. A2A v1.0
 
-## 6. Checklist Sécurité Production
-- Stocker le jeton OAuth2/PKCE via `SecureTokenStorage.saveToken("access_token", jwt)` (chiffré AES-256-GCM dans `AndroidKeyStore`).
-- En `PROD-EU-WEST`, `BiometricPrompt` refuse toute approbation si aucun verrouillage biométrique/fort n'est enrôlé (`allowFallbackWithoutBiometrics = false`).
-- Vérifier côté serveur les en-têtes `X-Environment`, `X-Tenant-Id`, `Authorization: Bearer ...` et `Idempotency-Key` sur toute mutation (`approve`, `reject`, `pause`, `resume`, `investigations`, `message/send`).
-- Ne jamais exposer les agents A2A sans authentification Bearer / mTLS derrière la passerelle.
+- Méthodes : `SendMessage`, `SendStreamingMessage`, `GetTask`, `CancelTask`, `SubscribeToTask`,
+  avec l'en-tête `A2A-Version: 1.0`.
+- Message envoyé : `role: "ROLE_USER"`, `messageId`, `parts: [{ "text": …, "mediaType": "text/plain" }]`,
+  `configuration.acceptedOutputModes: ["text/markdown"]`. Le `contextId` est celui que le serveur a
+  attribué à la conversation ; un `taskId` n'est renvoyé que si la tâche attend l'utilisateur.
+- `SendMessage` renvoie `result.task` (ou `result.message`). `SendStreamingMessage` émet des
+  `StreamResponse` à un seul champ : `task`, puis `artifactUpdate` (fragments de texte, `append`),
+  puis `statusUpdate` dont l'état terminal clôt le flux.
+- États : `TASK_STATE_SUBMITTED`, `WORKING`, `INPUT_REQUIRED`, `AUTH_REQUIRED`, `COMPLETED`,
+  `FAILED`, `CANCELED`, `REJECTED`. Un état inconnu se lit `UNSPECIFIED` au lieu de faire échouer
+  le décodage.
+
+| État A2A | `AgentState` | Libellé |
+| :--- | :--- | :--- |
+| `SUBMITTED`, `WORKING` | `INVESTIGATING` | `A2A · Soumis` / `En cours` |
+| `INPUT_REQUIRED`, `AUTH_REQUIRED` | `WAITING_APPROVAL` | `A2A · Approbation requise` / `Authentification requise` |
+| `COMPLETED` | `ACTIVE` | `A2A · Terminé` |
+| `FAILED`, `REJECTED` | `ERROR` | `A2A · Échec` / `Refusé` |
+| `CANCELED` | `PAUSED` | `A2A · Interrompu` |
+
+Les vues A2UI (`DataPart` en liste, `application/json+a2ui`) ne sont pas rendues par l'app. Une
+`DataPart` objet portant `epistemic_type` (et `action_id`) reste lue comme bloc épistémique, mais
+Kex-anHarness n'en émet pas aujourd'hui : les approbations passent par `supervision/decisions`.
+
+## 5. Tests
+
+Les fixtures de `A2aClientTest` et `KexAgentMapperTest` reprennent la forme exacte des réponses du
+serveur (records Java sérialisés par Jackson, `A2aServerController`). Les fixtures précédentes
+suivaient les hypothèses du client : la CI restait verte alors que rien ne passait contre le
+serveur réel.

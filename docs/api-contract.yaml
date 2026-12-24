@@ -1,16 +1,18 @@
 openapi: 3.1.0
 info:
-  title: Kex-anHarness Mobile API
-  version: 1.0.0
+  title: Kex-anHarness — API consommée par Kex Pocket
+  version: 2.0.0
   description: >
-    Contrat d'API versionné pour le client Android natif Kex-anHarness (com.kex.pocket).
-    Couvre la supervision temps réel, les incidents, les investigations, la gouvernance des
-    actions et les notifications push (/mobile/v1). Le dialogue temps réel avec les agents IA
-    et le suivi détaillé des tâches s'appuient en complément sur le protocole A2A (JSON-RPC 2.0
-    + SSE + /.well-known/agent.json) documenté dans docs/integration-kex-anharness.md.
+    Sous-ensemble de l'API REST de Kex-anHarness (/api/agent/...) que le client Android
+    com.kex.pocket appelle, recopié des contrôleurs du serveur (SupervisionController,
+    InvestigationController). Ce fichier ne définit pas l'API : il décrit ce que l'app en lit,
+    pour qu'une dérive se voie en revue. Le dialogue avec l'agent passe par A2A v1.0
+    (/.well-known/agent-card.json puis JSON-RPC sur /api/agent/a2a/v1), décrit dans
+    docs/integration-kex-anharness.md. La version 1.0.0 de ce fichier décrivait une API /mobile/v1
+    que le serveur n'a jamais exposée.
 servers:
-  - url: https://api.kex-anharness.internal/mobile/v1
-    description: Production Mobile API Gateway
+  - url: https://kex.example.org
+    description: Racine du serveur Kex-anHarness (propriété Gradle kexApiBaseUrl)
 security:
   - bearerAuth: []
 
@@ -19,321 +21,442 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
-      description: Token OAuth2 / OIDC obtenu via Authorization Code + PKCE.
+      description: >
+        Clé d'API Kex-anHarness (kex.agent.api-key / api-keys) ou jeton OIDC. Approuver, rejeter,
+        suspendre et reprendre exigent le rôle OPERATOR ou ADMIN.
 
   parameters:
-    EnvironmentHeader:
-      name: X-Environment
-      in: header
+    DecisionId:
+      name: id
+      in: path
       required: true
       schema:
         type: string
-        enum: [PROD-EU-WEST, RECETTE, DEV]
-    TenantHeader:
-      name: X-Tenant-Id
-      in: header
+    InvestigationId:
+      name: id
+      in: path
       required: true
       schema:
         type: string
-    IdempotencyKeyHeader:
-      name: Idempotency-Key
-      in: header
-      required: true
-      schema:
-        type: string
-        format: uuid
 
   schemas:
-    EpistemicType:
+    ProcessState:
       type: string
-      enum: [OBSERVATION, HYPOTHESIS, DIAGNOSTIC, RECOMMENDATION, EXECUTED, VERIFIED]
+      enum: [OK, WARNING, ERROR, UNKNOWN]
 
-    AgentState:
+    AgentStatus:
+      type: object
+      required: [state, paused, analysing]
+      properties:
+        state:
+          type: string
+          enum: [OPERATIONAL, UNKNOWN, DEGRADED, ERROR, PAUSED, ANALYSING]
+        mode: { type: [string, 'null'] }
+        paused: { type: boolean }
+        analysing: { type: boolean }
+        lastCycleAt: { type: [string, 'null'], format: date-time }
+        lastCycleId: { type: [string, 'null'] }
+        staleSince: { type: [string, 'null'], format: date-time }
+        stateReason: { type: [string, 'null'] }
+
+    Observation:
+      type: object
+      properties:
+        label: { type: [string, 'null'] }
+        value: { type: [string, 'null'] }
+        tool: { type: [string, 'null'] }
+
+    ProcessSnapshot:
+      type: object
+      required: [processId, state]
+      properties:
+        processId: { type: string }
+        name: { type: [string, 'null'] }
+        state: { $ref: '#/components/schemas/ProcessState' }
+        lastRun: { type: [string, 'null'], format: date-time }
+        durationMillis: { type: [integer, 'null'] }
+        delayMillis: { type: [integer, 'null'] }
+        note: { type: [string, 'null'] }
+
+    Alert:
+      type: object
+      required: [id, severity]
+      properties:
+        id: { type: string }
+        processId: { type: [string, 'null'] }
+        processName: { type: [string, 'null'] }
+        title: { type: [string, 'null'] }
+        severity: { $ref: '#/components/schemas/ProcessState' }
+        occurrences: { type: integer }
+        firstSeenAt: { type: [string, 'null'], format: date-time }
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+        observations:
+          type: array
+          items: { $ref: '#/components/schemas/Observation' }
+        analysis: { type: [string, 'null'] }
+        probableCause: { type: [string, 'null'] }
+        confidence: { type: [number, 'null'] }
+        recommendation: { type: [string, 'null'] }
+        capability: { type: [string, 'null'] }
+        pendingDecisionId: { type: [string, 'null'] }
+        decisionIds:
+          type: array
+          items: { type: string }
+
+    DecisionStatus:
       type: string
-      enum: [ACTIVE, INVESTIGATING, WAITING_APPROVAL, PAUSED, ERROR]
+      enum:
+        - PENDING_APPROVAL
+        - EXECUTED
+        - EXECUTED_UNVERIFIED
+        - VERIFIED
+        - VERIFICATION_FAILED
+        - VERIFICATION_UNKNOWN
+        - REJECTED
+        - FAILED
+        - EXPIRED
+        - BLOCKED
+        - SIMULATED
 
-    ActionLifecycleSteps:
+    Decision:
       type: object
+      required: [id, status]
       properties:
-        proposed_at: { type: string, format: date-time }
-        approved_at: { type: [string, 'null'], format: date-time }
-        executed_at: { type: [string, 'null'], format: date-time }
-        verified_at: { type: [string, 'null'], format: date-time }
-        failed_at: { type: [string, 'null'], format: date-time }
-        failure_reason: { type: [string, 'null'] }
-        actor_name: { type: [string, 'null'] }
-        idempotency_key: { type: [string, 'null'] }
+        id: { type: string }
+        anomalyId: { type: [string, 'null'] }
+        processId: { type: [string, 'null'] }
+        processName: { type: [string, 'null'] }
+        capability: { type: [string, 'null'] }
+        objective: { type: [string, 'null'] }
+        context: { type: [string, 'null'] }
+        action: { type: [string, 'null'] }
+        observations:
+          type: array
+          items: { $ref: '#/components/schemas/Observation' }
+        estimatedImpact: { type: [string, 'null'] }
+        confidence: { type: [number, 'null'] }
+        status: { $ref: '#/components/schemas/DecisionStatus' }
+        result: { type: [string, 'null'] }
+        correlationId: { type: [string, 'null'] }
+        resolvedBy: { type: [string, 'null'] }
+        decidedAt: { type: [string, 'null'], format: date-time }
+        resolvedAt: { type: [string, 'null'], format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
 
-    CurrentAgentFocus:
+    Overview:
       type: object
-      required: [agent_id, state, title, objective, progress_percent]
+      required: [agent]
       properties:
-        agent_id: { type: string }
-        state: { $ref: '#/components/schemas/AgentState' }
-        title: { type: string }
-        objective: { type: string }
-        latest_conclusion: { type: string }
-        next_step: { type: string }
-        progress_percent: { type: integer, minimum: 0, maximum: 100 }
-        investigation_id: { type: [string, 'null'] }
+        agent: { $ref: '#/components/schemas/AgentStatus' }
+        processesMonitored: { type: integer }
+        processesOk: { type: integer }
+        processesWarning: { type: integer }
+        processesError: { type: integer }
+        processesUnknown: { type: integer }
+        anomaliesDetected: { type: integer }
+        pendingApprovals: { type: integer }
+        processes:
+          type: array
+          items: { $ref: '#/components/schemas/ProcessSnapshot' }
+        alerts:
+          type: array
+          items: { $ref: '#/components/schemas/Alert' }
+        pending:
+          type: array
+          items: { $ref: '#/components/schemas/Decision' }
 
-    OverviewResponse:
-      type: object
-      required: [health_score, health_status, server_timestamp, current_agent_focus]
-      properties:
-        health_score: { type: integer, minimum: 0, maximum: 100 }
-        health_status: { type: string, enum: [HEALTHY, DEGRADED, CRITICAL, INDETERMINATE] }
-        healthy_apps: { type: integer }
-        total_apps: { type: integer }
-        active_agents: { type: integer }
-        total_agents: { type: integer }
-        open_incidents: { type: integer }
-        pending_approvals: { type: integer }
-        current_agent_focus: { $ref: '#/components/schemas/CurrentAgentFocus' }
-        server_timestamp: { type: string, format: date-time }
-
-    ActionDecisionRequest:
+    RejectionRequest:
       type: object
       properties:
         reason: { type: [string, 'null'] }
-        biometric_verified: { type: boolean }
 
-    InvestigationRequest:
+    AuditEntry:
       type: object
-      required: [objective]
+      required: [id]
       properties:
-        objective: { type: string }
-        incident_id: { type: [string, 'null'] }
-        skill_hint: { type: [string, 'null'] }
+        id: { type: string }
+        at: { type: [string, 'null'], format: date-time }
+        actor: { type: [string, 'null'] }
+        action: { type: [string, 'null'] }
+        processId: { type: [string, 'null'] }
+        decisionId: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        result: { type: [string, 'null'] }
+        correlationId: { type: [string, 'null'] }
 
-    PushTokenRequest:
-      type: object
-      required: [fcm_token, platform]
-      properties:
-        fcm_token: { type: string }
-        platform: { type: string, enum: [ANDROID] }
+    InvestigationState:
+      type: string
+      enum:
+        - INGESTED
+        - TRIAGED
+        - HYPOTHESIZING
+        - INVESTIGATING
+        - EVALUATING
+        - DIAGNOSED
+        - AWAITING_APPROVAL
+        - REMEDIATING
+        - VERIFYING
+        - VERIFICATION_FAILED
+        - CONFIRMING
+        - CLOSED
+        - ESCALATED
+        - CANCELLED
 
-    ApiError:
+    InvestigationSummary:
       type: object
-      required: [code, message, timestamp]
+      required: [id, state]
       properties:
-        code: { type: string }
-        message: { type: string }
-        timestamp: { type: string, format: date-time }
+        id: { type: string }
+        state: { $ref: '#/components/schemas/InvestigationState' }
+        alert_name: {}
+        source: {}
+        created_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: [string, 'null'], format: date-time }
+        tool_calls: { type: integer }
+        tokens: { type: integer }
+        hypotheses: { type: integer }
+        diagnosis: { type: [string, 'null'] }
+
+    Investigation:
+      type: object
+      required: [id, state]
+      properties:
+        id: { type: string }
+        state: { $ref: '#/components/schemas/InvestigationState' }
+        alert: { type: object }
+        created_at: { type: [string, 'null'], format: date-time }
+        updated_at: { type: [string, 'null'], format: date-time }
+        tool_calls: { type: integer }
+        hypotheses:
+          type: array
+          items:
+            type: object
+            properties:
+              hypothesis_id: { type: [string, 'null'] }
+              statement: { type: [string, 'null'] }
+              status: { type: [string, 'null'] }
+              confidence_score: { type: [number, 'null'] }
+        observations:
+          type: array
+          items:
+            type: object
+            properties:
+              evidence_id: { type: [string, 'null'] }
+              tool: { type: [string, 'null'] }
+              source: { type: [string, 'null'] }
+              status: { type: [string, 'null'], enum: [SUCCESS, ERROR, REFUSED, null] }
+              executed_at: { type: [string, 'null'], format: date-time }
+              measured: { type: boolean }
+              stop_reason: { type: [string, 'null'] }
+        diagnosis: { type: [string, 'null'] }
+
+    OpenInvestigationRequest:
+      type: object
+      required: [alert_name]
+      properties:
+        source: { type: string }
+        alert_name: { type: string }
+        scope:
+          type: object
+          additionalProperties: { type: string }
+        alert:
+          type: object
+          additionalProperties: true
+
+    Ingestion:
+      type: object
+      required: [investigation, duplicate]
+      properties:
+        investigation: { $ref: '#/components/schemas/Investigation' }
+        duplicate: { type: boolean }
+        correlated: { type: [string, 'null'] }
 
 paths:
-  /overview:
+  /api/agent/supervision/overview:
     get:
-      summary: Synthèse de supervision du cockpit
-      parameters:
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - $ref: '#/components/parameters/TenantHeader'
+      operationId: getOverview
+      summary: Vue d'ensemble de la supervision
       responses:
         '200':
-          description: État de santé global et focus agent courant
+          description: Vue d'ensemble
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/OverviewResponse' }
+              schema: { $ref: '#/components/schemas/Overview' }
 
-  /agents:
+  /api/agent/supervision/status:
     get:
-      summary: Liste et état des agents
-      parameters:
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - $ref: '#/components/parameters/TenantHeader'
-      responses:
-        '200': { description: Liste paginée des agents }
-
-  /agents/{id}/pause:
-    post:
-      summary: Suspendre un agent (soumis à RBAC)
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - $ref: '#/components/parameters/IdempotencyKeyHeader'
-      responses:
-        '200': { description: Agent suspendu }
-
-  /agents/{id}/resume:
-    post:
-      summary: Reprendre un agent (soumis à RBAC)
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - $ref: '#/components/parameters/IdempotencyKeyHeader'
-      responses:
-        '200': { description: Agent repris }
-
-  /incidents:
-    get:
-      summary: Liste filtrable des incidents
-      parameters:
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - name: severity
-          in: query
-          schema: { type: string, enum: [P1, P2, P3, P4] }
-        - name: status
-          in: query
-          schema: { type: string, enum: [OPEN, INVESTIGATING, MITIGATED, RESOLVED] }
-        - name: q
-          in: query
-          schema: { type: string }
-        - name: cursor
-          in: query
-          schema: { type: string }
-      responses:
-        '200': { description: Liste paginée d'incidents }
-
-  /incidents/{id}:
-    get:
-      summary: Détail, topologie, preuves MCP et chronologie épistémique d'un incident
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-        - $ref: '#/components/parameters/EnvironmentHeader'
-      responses:
-        '200': { description: Détail complet de l'incident }
-
-  /tasks:
-    get:
-      summary: Liste paginée des investigations et tâches
-      parameters:
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - name: status
-          in: query
-          schema: { type: string }
-        - name: cursor
-          in: query
-          schema: { type: string }
-        - name: limit
-          in: query
-          schema: { type: integer, minimum: 1, maximum: 100 }
-      responses:
-        '200': { description: Liste des investigations }
-
-  /tasks/{id}:
-    get:
-      summary: Détail et progression étape par étape d'une investigation
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-        - $ref: '#/components/parameters/EnvironmentHeader'
-      responses:
-        '200': { description: Détail d'investigation }
-
-  /investigations:
-    post:
-      summary: Demander une nouvelle investigation à l'agent
-      parameters:
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - $ref: '#/components/parameters/IdempotencyKeyHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/InvestigationRequest' }
-      responses:
-        '202': { description: Investigation acceptée }
-
-  /events:
-    get:
-      summary: Flux temps réel SSE (reprise via Last-Event-ID)
-      parameters:
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - name: Last-Event-ID
-          in: header
-          required: false
-          schema: { type: string }
+      operationId: getStatus
+      summary: État de l'agent (battement de cœur de l'app)
       responses:
         '200':
-          description: Flux Server-Sent Events (text/event-stream)
-          content:
-            text/event-stream:
-              schema: { type: string }
-
-  /actions:
-    get:
-      summary: Liste des recommandations d'actions en attente et récentes
-      parameters:
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - $ref: '#/components/parameters/TenantHeader'
-      responses:
-        '200': { description: Liste des propositions d'actions }
-
-  /audit:
-    get:
-      summary: Journal d'audit serveur des actions exécutées et refusées
-      parameters:
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - name: limit
-          in: query
-          schema: { type: integer, minimum: 1, maximum: 200 }
-      responses:
-        '200': { description: Entrées d'audit horodatées }
-
-  /actions/{id}/approve:
-    post:
-      summary: Approuver une recommandation d'action (RBAC + idempotence)
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - $ref: '#/components/parameters/IdempotencyKeyHeader'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ActionDecisionRequest' }
-      responses:
-        '200':
-          description: Action mise à jour avec lifecycle_steps
+          description: État
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ActionLifecycleSteps' }
+              schema: { $ref: '#/components/schemas/AgentStatus' }
 
-  /actions/{id}/reject:
+  /api/agent/supervision/pause:
     post:
-      summary: Refuser une recommandation d'action
+      operationId: pauseSupervision
+      summary: Suspendre la supervision (globale)
+      responses:
+        '200':
+          description: Nouvel état
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentStatus' }
+
+  /api/agent/supervision/resume:
+    post:
+      operationId: resumeSupervision
+      summary: Reprendre la supervision
+      responses:
+        '200':
+          description: Nouvel état
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentStatus' }
+
+  /api/agent/supervision/alerts:
+    get:
+      operationId: getAlerts
+      summary: Alertes dédupliquées et priorisées (les « incidents » de l'app)
+      responses:
+        '200':
+          description: Alertes
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Alert' }
+
+  /api/agent/supervision/risks:
+    get:
+      operationId: getRisks
+      summary: Niveau N0–N3 déclaré par capacité (null = non déclaré)
+      responses:
+        '200':
+          description: Niveaux
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: [string, 'null']
+                  enum: [N0, N1, N2, N3, null]
+
+  /api/agent/supervision/decisions:
+    get:
+      operationId: getDecisions
+      summary: Décisions, en attente et résolues (les « actions » de l'app)
+      responses:
+        '200':
+          description: Décisions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Decision' }
+
+  /api/agent/supervision/decisions/{id}/approve:
+    post:
+      operationId: approveDecision
+      summary: Approuver une décision (OPERATOR ou ADMIN)
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-        - $ref: '#/components/parameters/EnvironmentHeader'
-        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - $ref: '#/components/parameters/DecisionId'
+      responses:
+        '200':
+          description: Décision mise à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Decision' }
+
+  /api/agent/supervision/decisions/{id}/reject:
+    post:
+      operationId: rejectDecision
+      summary: Rejeter une décision (OPERATOR ou ADMIN)
+      parameters:
+        - $ref: '#/components/parameters/DecisionId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RejectionRequest' }
+      responses:
+        '200':
+          description: Décision mise à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Decision' }
+
+  /api/agent/supervision/audit:
+    get:
+      operationId: getAudit
+      summary: Piste d'audit de la supervision
+      responses:
+        '200':
+          description: Entrées d'audit
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AuditEntry' }
+
+  /api/agent/investigations:
+    get:
+      operationId: getInvestigations
+      summary: Enquêtes (moteur optionnel kex.agent.investigation.enabled)
+      responses:
+        '200':
+          description: Résumés
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/InvestigationSummary' }
+    post:
+      operationId: openInvestigation
+      summary: Ouvrir une enquête (ou s'attacher à une enquête déjà ouverte)
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ActionDecisionRequest' }
+            schema: { $ref: '#/components/schemas/OpenInvestigationRequest' }
       responses:
-        '200': { description: Action refusée et journalisée }
+        '200':
+          description: Rattachée à une enquête existante
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ingestion' }
+        '201':
+          description: Créée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ingestion' }
 
-  /devices/{id}/push-token:
-    post:
-      summary: Enregistrer ou renouveler le token FCM
+  /api/agent/investigations/{id}:
+    get:
+      operationId: getInvestigation
+      summary: Détail d'une enquête
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/PushTokenRequest' }
+        - $ref: '#/components/parameters/InvestigationId'
       responses:
-        '204': { description: Token enregistré }
+        '200':
+          description: Enquête
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Investigation' }
+        '404':
+          description: Inconnue
+
+  /api/agent/investigations/{id}/run:
+    post:
+      operationId: runInvestigation
+      summary: Lancer la boucle sur une enquête reçue ou triée
+      parameters:
+        - $ref: '#/components/parameters/InvestigationId'
+      responses:
+        '202':
+          description: Acceptée, la boucle tourne en arrière-plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Investigation' }

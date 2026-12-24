@@ -26,6 +26,35 @@ class A2aEpistemicMapperTest {
             A2aEpistemicMapper.mapTaskStateToInvestigationStatus(A2aTaskState.INPUT_REQUIRED)
         )
         assertEquals(InvestigationStatus.COMPLETED, A2aEpistemicMapper.mapTaskStateToInvestigationStatus(A2aTaskState.COMPLETED))
+        assertEquals(InvestigationStatus.FAILED, A2aEpistemicMapper.mapTaskStateToInvestigationStatus(A2aTaskState.REJECTED))
+        assertEquals(AgentState.WAITING_APPROVAL, A2aEpistemicMapper.mapTaskStateToAgentState(A2aTaskState.AUTH_REQUIRED))
+    }
+
+    @Test
+    fun `reads v1_0 wire states and tolerates unknown ones`() {
+        assertEquals(A2aTaskState.COMPLETED, A2aTaskState.fromWire("TASK_STATE_COMPLETED"))
+        assertEquals(A2aTaskState.INPUT_REQUIRED, A2aTaskState.fromWire("TASK_STATE_INPUT_REQUIRED"))
+        // Un pair antérieur à la v1.0 : lisible plutôt qu'une exception de décodage.
+        assertEquals(A2aTaskState.INPUT_REQUIRED, A2aTaskState.fromWire("input-required"))
+        assertEquals(A2aTaskState.UNSPECIFIED, A2aTaskState.fromWire("TASK_STATE_FUTURE"))
+        assertEquals(A2aTaskState.UNSPECIFIED, A2aTaskState.fromWire(null))
+    }
+
+    @Test
+    fun `ignores A2UI list DataPart without failing`() {
+        val msg = A2aMessage(
+            role = A2aRole.AGENT,
+            parts = listOf(
+                A2aPart(
+                    data = kotlinx.serialization.json.buildJsonArray { add(buildJsonObject { put("surfaceUpdate", "x") }) },
+                    mediaType = "application/json+a2ui"
+                )
+            )
+        )
+        val mapped = A2aEpistemicMapper.mapA2aMessageToAgentMessage(msg)
+        assertEquals(null, mapped.text)
+        assertTrue(mapped.epistemicBlocks.isEmpty())
+        assertTrue(!mapped.isFromUser)
     }
 
     @Test
@@ -56,12 +85,11 @@ class A2aEpistemicMapperTest {
     @Test
     fun `maps epistemic DataPart and INPUT_REQUIRED action CTA`() {
         val msg = A2aMessage(
-            role = "agent",
+            role = A2aRole.AGENT,
             messageId = "msg-1",
             parts = listOf(
-                A2aPart(kind = "text", text = "Diagnostic consolidé sur broker #3."),
+                A2aPart(text = "Diagnostic consolidé sur broker #3."),
                 A2aPart(
-                    kind = "data",
                     data = buildJsonObject {
                         put("epistemic_type", "RECOMMENDATION")
                         put("source", "mcp-kafka")
@@ -93,15 +121,15 @@ class A2aEpistemicMapperTest {
             status = A2aTaskStatus(
                 state = A2aTaskState.COMPLETED,
                 message = A2aMessage(
-                    role = "agent",
-                    parts = listOf(A2aPart(kind = "text", text = "Cause racine confirmée."))
+                    role = A2aRole.AGENT,
+                    parts = listOf(A2aPart(text = "Cause racine confirmée."))
                 )
             ),
             artifacts = listOf(
                 A2aArtifact(
                     artifactId = "art-1",
                     name = "Collecte métriques Kafka",
-                    parts = listOf(A2aPart(kind = "text", text = "Lag = 18420 msgs")),
+                    parts = listOf(A2aPart(text = "Lag = 18420 msgs")),
                     metadata = buildJsonObject { put("mcp_tool", "prometheus") }
                 )
             ),
