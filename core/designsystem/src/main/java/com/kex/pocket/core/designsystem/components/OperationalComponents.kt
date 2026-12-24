@@ -406,15 +406,18 @@ fun EvidencePanel(
 fun RecommendationCard(
     title: String,
     subtitle: String,
-    expiresInSeconds: Int,
+    expiresInSeconds: Int?,
     ctaLabel: String,
     onCtaClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKexColors.current
-    val mins = (expiresInSeconds / 60).coerceAtLeast(0)
-    val secs = (expiresInSeconds % 60).coerceAtLeast(0)
-    val countdown = "%02d:%02d".format(mins, secs)
+    // Sans échéance publiée par le serveur, on ne montre pas un compte à rebours à zéro.
+    val expiryLabel = expiresInSeconds?.let { remaining ->
+        val mins = (remaining / 60).coerceAtLeast(0)
+        val secs = (remaining % 60).coerceAtLeast(0)
+        "Expire dans %02d:%02d".format(mins, secs)
+    } ?: "Sans échéance"
 
     KexGlassCard(modifier = modifier.fillMaxWidth(), accentColor = colors.amber) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -425,7 +428,7 @@ fun RecommendationCard(
             ) {
                 EpistemicBadge(type = EpistemicType.RECOMMENDATION)
                 Text(
-                    text = "Expire dans $countdown",
+                    text = expiryLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.amber
                 )

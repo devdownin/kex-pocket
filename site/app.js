@@ -64,7 +64,7 @@
       metrics: [
         { value: '72%', label: 'Progression' },
         { value: '4/4', label: 'Agents' },
-        { value: 'SSE', label: 'Streaming' }
+        { value: 'A2A', label: 'Streaming' }
       ]
     },
     investigations: {
@@ -119,7 +119,7 @@
       env === 'PROD-EU-WEST' ? 'env-prod' : env === 'RECETTE' ? 'env-recette' : 'env-dev'
     );
 
-    netBtn.textContent = isOffline ? 'CACHE · Offline' : 'SSE · Live';
+    netBtn.textContent = isOffline ? 'CACHE · Offline' : 'LIVE';
     netBtn.className = 'chip-btn ' + (isOffline ? 'offline' : 'live');
 
     if (isOffline) {
@@ -130,7 +130,7 @@
       guardBanner.textContent = 'PROD-EU-WEST · BiometricPrompt obligatoire + Idempotency-Key sur approbation';
     } else {
       guardBanner.className = 'guard-banner ok';
-      guardBanner.textContent = `${env} · Flux SSE Live actif · Approbation SRE autorisée sans biométrie`;
+      guardBanner.textContent = `${env} · Serveur joignable · Approbation SRE autorisée sans biométrie`;
     }
 
     phoneTabs.forEach((btn) => {
@@ -447,7 +447,7 @@
     },
     ':feature:supervision': {
       layer: 'Feature MVVM',
-      role: 'Cockpit de supervision temps réel : `SystemHealthRing3D`, focus agent courant, métriques Kafka/CPU/DLQ et état de fraîcheur SSE.',
+      role: 'Cockpit de supervision temps réel : `SystemHealthRing3D`, focus agent courant, métriques Kafka/CPU/DLQ et état de fraîcheur.',
       deps: ':core:model, :core:database, :core:designsystem, :domain, :data'
     },
     ':feature:incidents': {
@@ -477,7 +477,7 @@
     },
     ':data': {
       layer: 'Data & Flavors (mock / prod hybride)',
-      role: 'Repositories Hilt : flavor `mock` (`MockKexBackendEngine`) et flavor `prod` hybride (`ProdSession/Supervision/Incident/Action/NotificationRepository` sur `/mobile/v1` + Room, `ProdAgentRepository` et `ProdInvestigationRepository` sur A2A).',
+      role: 'Repositories Hilt : flavor `mock` (`MockKexBackendEngine`) et flavor `prod` hybride (`ProdSession/Supervision/Incident/Action/NotificationRepository` sur `/api/agent` + Room, `ProdInvestigationRepository` sur `/api/agent/investigations`, `ProdAgentRepository` sur A2A v1.0).',
       deps: ':core:model, :core:network, :core:database, :core:security, :domain'
     },
     ':core:model': {
@@ -491,7 +491,7 @@
       deps: ':core:model, Compose BOM, Material 3, Robolectric'
     },
     ':core:network': {
-      layer: 'Networking (REST/SSE + A2A Protocol)',
+      layer: 'Networking (REST + A2A v1.0)',
       role: 'Contrat Retrofit `KexMobileApi`, URLs `BuildConfig` (`-PkexApiBaseUrl`, `-PkexA2aBaseUrl`), `RuntimeNetworkContext`, `AuthTokenInterceptor`, `SseEventClient` (backoff 1s–30s) et client A2A natif (`A2aClient`, `A2aEpistemicMapper`, tests `MockWebServer`).',
       deps: ':core:model, OkHttp, OkHttp-SSE, Retrofit, MockWebServer'
     },
@@ -502,7 +502,7 @@
     },
     ':core:security': {
       layer: 'Security',
-      role: 'Stockage chiffré Android Keystore AES-GCM, session OAuth2/PKCE, wrapper `BiometricPrompt` et générateur UUID d’idempotence.',
+      role: 'Stockage chiffré Android Keystore AES-GCM, clé d’API de session, wrapper `BiometricPrompt` et générateur UUID d’idempotence.',
       deps: ':core:model, androidx.biometric, fragment-ktx'
     }
   };

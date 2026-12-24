@@ -287,13 +287,18 @@ private fun SupervisionContent(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.amber
                             )
+                            // Le compte vient du serveur ; le détail de chaque décision est sur l'écran Actions.
                             Text(
-                                text = "Bascule Broker #3 & Scaling consommateurs",
+                                text = if (overview.pendingApprovalsCount == 1) {
+                                    "Une décision attend une validation humaine"
+                                } else {
+                                    "${overview.pendingApprovalsCount} décisions attendent une validation humaine"
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.onSurfacePrimary
                             )
                             Text(
-                                text = "Examiner et décider · Risque MODÉRÉ",
+                                text = "Examiner et décider",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceSecondary
                             )

@@ -56,6 +56,7 @@ import com.kex.pocket.core.designsystem.components.KexGlassCard
 import com.kex.pocket.core.designsystem.components.MetricCompactChart
 import com.kex.pocket.core.designsystem.components.RecommendationCard
 import com.kex.pocket.core.designsystem.theme.LocalKexColors
+import com.kex.pocket.core.model.ActionProposal
 import com.kex.pocket.core.model.EpistemicType
 import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.IncidentSeverity
@@ -94,6 +95,7 @@ fun IncidentsScreen(
             if (detail != null) {
                 IncidentDetailPane(
                     incident = detail,
+                    linkedAction = state.pendingActionFor(detail),
                     showBackButton = false,
                     onBack = {},
                     onOpenInvestigation = onOpenInvestigation,
@@ -110,6 +112,7 @@ fun IncidentsScreen(
         if (selected != null) {
             IncidentDetailPane(
                 incident = selected,
+                linkedAction = state.pendingActionFor(selected),
                 showBackButton = true,
                 onBack = { viewModel.selectIncident(null) },
                 onOpenInvestigation = onOpenInvestigation,
@@ -315,6 +318,7 @@ private fun HeroCriticalIncidentCard(
 @Composable
 private fun IncidentDetailPane(
     incident: Incident,
+    linkedAction: ActionProposal?,
     showBackButton: Boolean,
     onBack: () -> Unit,
     onOpenInvestigation: (String) -> Unit,
@@ -375,12 +379,13 @@ private fun IncidentDetailPane(
             }
 
             // Section 4: Recommendation Card
-            if (incident.linkedActionId != null) {
+            // L'action liée telle que le serveur la décrit, jamais un texte d'exemple.
+            if (linkedAction != null) {
                 item {
                     RecommendationCard(
-                        title = "Bascule Broker #3 & Scaling consommateurs",
-                        subtitle = "Risque MODÉRÉ · Résorption du lag estimée < 3 min",
-                        expiresInSeconds = 420,
+                        title = linkedAction.title,
+                        subtitle = "Risque ${linkedAction.risk.label} · ${linkedAction.expectedOutcome}",
+                        expiresInSeconds = linkedAction.expiresInSeconds.takeIf { it > 0 },
                         ctaLabel = "Examiner & Approuver",
                         onCtaClick = onOpenActions
                     )

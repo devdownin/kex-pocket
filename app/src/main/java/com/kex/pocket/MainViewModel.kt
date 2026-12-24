@@ -31,7 +31,7 @@ import javax.inject.Inject
 data class AppChromeState(
     val preferences: UserPreferences = UserPreferences(),
     val connectionState: ConnectionState = ConnectionState.LIVE,
-    val freshnessLabel: String = "SSE · Live",
+    val freshnessLabel: String = "LIVE",
     val isStale: Boolean = false,
     val openCriticalIncidentsBadge: Int = 0,
     val runningInvestigationsBadge: Int = 0,

@@ -54,7 +54,7 @@ class SupervisionViewModel @Inject constructor(
             UiState.Stale(
                 data = overview,
                 ageMinutes = (freshness.ageSeconds / 60L).coerceAtLeast(1L),
-                reason = "Données en cache — flux SSE interrompu"
+                reason = "Données en cache — serveur injoignable"
             )
         } else {
             UiState.Content(overview)

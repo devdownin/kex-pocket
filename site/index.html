@@ -30,7 +30,7 @@
         <a href="#epistemic">Modèle épistémique</a>
         <a href="#cockpit">5 écrans</a>
         <a href="#architecture">Architecture</a>
-        <a href="#api">API /mobile/v1</a>
+        <a href="#api">API /api/agent</a>
         <a href="#security-ci">Sécurité &amp; CI</a>
         <a href="#quickstart">Démarrer</a>
       </nav>
@@ -64,8 +64,8 @@
           <p class="hero-lead">
             <strong>Kex Pocket</strong> (<code>com.kex.pocket</code>) est un client Android 15+ natif
             en Kotlin, Jetpack Compose et Material 3 conçu selon une architecture Clean multi-modules
-            (13 modules) avec <strong>zéro logique d'agent embarquée</strong>, streaming temps réel SSE
-            et gouvernance stricte des actions critiques.
+            (13 modules) avec <strong>zéro logique d'agent embarquée</strong>, dialogue agent en streaming
+            A2A v1.0 et gouvernance stricte des actions critiques.
           </p>
           <div class="hero-ctas">
             <a class="btn btn-primary" href="#cockpit">Explorer le cockpit</a>
@@ -105,7 +105,7 @@
                   PROD-EU-WEST
                 </button>
                 <button id="net-toggle" class="chip-btn live" type="button" title="Simuler Offline / Live">
-                  SSE · Live
+                  LIVE
                 </button>
               </div>
             </div>
@@ -196,7 +196,7 @@
           <div class="code-card">
             <div class="code-head">
               <span>Exemple de charge utile JSON</span>
-              <span class="mono" style="font-size:0.72rem;color:var(--cyan)">/mobile/v1</span>
+              <span class="mono" style="font-size:0.72rem;color:var(--cyan)">illustratif</span>
             </div>
             <pre><code id="ep-code"></code></pre>
           </div>
@@ -207,16 +207,17 @@
             <span class="card-tag">FreshnessEvaluator</span>
             <h3>Détection STALE (120 s)</h3>
             <p>
-              Compare l'horodatage serveur et l'état de connexion SSE. Au-delà de 2 minutes ou hors
+              Compare l'horodatage serveur et l'état de connexion (sondé toutes les 30 s). Au-delà de 2 minutes ou hors
               ligne, l'interface bascule explicitement en mode <code>STALE / CACHE</code>.
             </p>
           </div>
           <div class="card">
-            <span class="card-tag">SseEventDeduplicator</span>
-            <h3>Reprise SSE résiliente</h3>
+            <span class="card-tag">KexSessionRepository</span>
+            <h3>Battement de cœur résilient</h3>
             <p>
-              Déduplique les événements temps réel entrants et suit le curseur
-              <code>Last-Event-ID</code> pour reprendre le flux sans perte ni doublon.
+              Interroge <code>/api/agent/supervision/status</code> toutes les 30 s : une clé refusée
+              (401/403) passe hors ligne, une coupure réseau passe en reconnexion, et le cache Room
+              horodaté prend le relais.
             </p>
           </div>
           <div class="card">
@@ -366,18 +367,19 @@
             <span class="card-tag">Flavor mock · com.kex.pocket.mock</span>
             <h3>Développement &amp; Démo autonome</h3>
             <p>
-              Alimenté par <code>MockKexBackendEngine</code> : simulation SSE temps réel, scénarios
+              Alimenté par <code>MockKexBackendEngine</code> : simulation temps réel, scénarios
               SRE réalistes et contrôles intégrés (mode offline/stale, changement de rôle RBAC,
               bascule de thème) sans serveur requis.
             </p>
           </div>
           <div class="card">
             <span class="card-tag">Flavor prod · com.kex.pocket</span>
-            <h3>Production hybride /mobile/v1 + A2A</h3>
+            <h3>Production : /api/agent + A2A v1.0</h3>
             <p>
-              Combine Retrofit + OkHttp SSE (reconnexion exponentielle) + cache Room horodaté sur
-              <code>/mobile/v1</code> avec un <strong>client A2A natif</strong> (<code>/.well-known/agent.json</code>,
-              <code>message/stream</code>, <code>tasks/get</code>) pour le dialogue agent et les investigations.
+              Combine Retrofit + OkHttp + cache Room horodaté sur l'API REST <code>/api/agent</code> de
+              Kex-anHarness avec un <strong>client A2A v1.0 natif</strong>
+              (<code>/.well-known/agent-card.json</code>, <code>SendStreamingMessage</code>,
+              <code>GetTask</code>) pour le dialogue agent.
             </p>
           </div>
         </div>
@@ -388,21 +390,22 @@
     <section id="api">
       <div class="container">
         <div class="section-header">
-          <div class="section-kicker">OpenAPI 3.1.0 · /mobile/v1 + A2A JSON-RPC 2.0</div>
-          <h2>Contrat d'API versionné (13 endpoints) &amp; A2A</h2>
+          <div class="section-kicker">OpenAPI 3.1.0 · /api/agent + A2A v1.0 JSON-RPC 2.0</div>
+          <h2>Contrat d'API consommé (16 endpoints) &amp; A2A</h2>
           <p>
-            Authentification Bearer JWT (OAuth2 / PKCE), en-têtes <code>X-Environment</code>,
-            <code>X-Tenant-Id</code> et <code>Idempotency-Key</code>, complétés par le client A2A
-            natif pour le streaming agent et les tâches.
+            Le sous-ensemble de l'API de Kex-anHarness que l'application appelle. Authentification
+            par clé d'API en <code>Bearer</code> (saisie dans le panneau de contrôle) ; approuver,
+            refuser, suspendre et reprendre exigent le rôle OPERATOR ou ADMIN côté serveur. Le
+            dialogue agent passe par A2A v1.0 (en-tête <code>A2A-Version: 1.0</code>).
           </p>
         </div>
 
         <div class="filter-bar">
           <div class="filter-group" role="group" aria-label="Filtrer les endpoints">
-            <button class="filter-btn active" type="button" data-filter="all">Tous (13)</button>
-            <button class="filter-btn" type="button" data-filter="get">GET (6)</button>
-            <button class="filter-btn" type="button" data-filter="post">POST (6)</button>
-            <button class="filter-btn" type="button" data-filter="sse">SSE (1)</button>
+            <button class="filter-btn active" type="button" data-filter="all">Tous (16)</button>
+            <button class="filter-btn" type="button" data-filter="get">GET (7)</button>
+            <button class="filter-btn" type="button" data-filter="post">POST (7)</button>
+            <button class="filter-btn" type="button" data-filter="a2a">A2A (2)</button>
           </div>
           <div class="filter-group">
             <a
@@ -431,87 +434,105 @@
                 <th>Méthode</th>
                 <th>Endpoint</th>
                 <th>Description</th>
-                <th>En-têtes clés</th>
+                <th>Rôle serveur</th>
               </tr>
             </thead>
             <tbody id="api-tbody">
               <tr data-kind="get">
                 <td><span class="method method-get">GET</span></td>
-                <td class="mono">/overview</td>
-                <td>Synthèse de supervision et focus agent courant</td>
-                <td class="mono">X-Environment, X-Tenant-Id</td>
+                <td class="mono">/api/agent/supervision/overview</td>
+                <td>Synthèse de supervision : processus, observations, alertes</td>
+                <td class="mono">lecture</td>
               </tr>
               <tr data-kind="get">
                 <td><span class="method method-get">GET</span></td>
-                <td class="mono">/agents</td>
-                <td>Liste paginée et état temps réel des agents</td>
-                <td class="mono">X-Environment, X-Tenant-Id</td>
-              </tr>
-              <tr data-kind="post">
-                <td><span class="method method-post">POST</span></td>
-                <td class="mono">/agents/{id}/pause</td>
-                <td>Suspendre un agent (RBAC)</td>
-                <td class="mono">X-Environment, Idempotency-Key</td>
-              </tr>
-              <tr data-kind="post">
-                <td><span class="method method-post">POST</span></td>
-                <td class="mono">/agents/{id}/resume</td>
-                <td>Reprendre un agent (RBAC)</td>
-                <td class="mono">X-Environment, Idempotency-Key</td>
+                <td class="mono">/api/agent/supervision/status</td>
+                <td>État de l'agent ; sert aussi de battement de cœur</td>
+                <td class="mono">lecture</td>
               </tr>
               <tr data-kind="get">
                 <td><span class="method method-get">GET</span></td>
-                <td class="mono">/incidents</td>
-                <td>Liste filtrable (<code>severity</code>, <code>status</code>, <code>q</code>, <code>cursor</code>)</td>
-                <td class="mono">X-Environment</td>
+                <td class="mono">/api/agent/supervision/risks</td>
+                <td>Niveau de risque N0–N3 par outil</td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="post">
+                <td><span class="method method-post">POST</span></td>
+                <td class="mono">/api/agent/supervision/pause</td>
+                <td>Suspendre la supervision</td>
+                <td class="mono">OPERATOR, ADMIN</td>
+              </tr>
+              <tr data-kind="post">
+                <td><span class="method method-post">POST</span></td>
+                <td class="mono">/api/agent/supervision/resume</td>
+                <td>Reprendre la supervision</td>
+                <td class="mono">OPERATOR, ADMIN</td>
               </tr>
               <tr data-kind="get">
                 <td><span class="method method-get">GET</span></td>
-                <td class="mono">/incidents/{id}</td>
-                <td>Détail, topologie, preuves MCP et chronologie</td>
-                <td class="mono">X-Environment</td>
+                <td class="mono">/api/agent/supervision/alerts</td>
+                <td>Alertes, affichées comme incidents</td>
+                <td class="mono">lecture</td>
               </tr>
               <tr data-kind="get">
                 <td><span class="method method-get">GET</span></td>
-                <td class="mono">/tasks</td>
-                <td>Liste des investigations et tâches</td>
-                <td class="mono">X-Environment</td>
+                <td class="mono">/api/agent/supervision/decisions</td>
+                <td>Décisions en attente ou tranchées, affichées comme actions</td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="post">
+                <td><span class="method method-post">POST</span></td>
+                <td class="mono">/api/agent/supervision/decisions/{id}/approve</td>
+                <td>Approuver une décision (biométrie en PROD côté mobile)</td>
+                <td class="mono">OPERATOR, ADMIN</td>
+              </tr>
+              <tr data-kind="post">
+                <td><span class="method method-post">POST</span></td>
+                <td class="mono">/api/agent/supervision/decisions/{id}/reject</td>
+                <td>Refuser une décision avec son motif</td>
+                <td class="mono">OPERATOR, ADMIN</td>
               </tr>
               <tr data-kind="get">
                 <td><span class="method method-get">GET</span></td>
-                <td class="mono">/tasks/{id}</td>
-                <td>Détail et progression étape par étape</td>
-                <td class="mono">X-Environment</td>
+                <td class="mono">/api/agent/supervision/audit</td>
+                <td>Journal d'audit des décisions</td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/investigations</td>
+                <td>Liste des investigations (si activées)</td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/investigations/{id}</td>
+                <td>Détail : hypothèses et observations d'outils</td>
+                <td class="mono">lecture</td>
               </tr>
               <tr data-kind="post">
                 <td><span class="method method-post">POST</span></td>
-                <td class="mono">/investigations</td>
-                <td>Demander une nouvelle investigation (HTTP 202)</td>
-                <td class="mono">X-Environment, Idempotency-Key</td>
-              </tr>
-              <tr data-kind="sse">
-                <td><span class="method method-sse">SSE</span></td>
-                <td class="mono">/events</td>
-                <td>Flux temps réel <code>text/event-stream</code></td>
-                <td class="mono">X-Environment, Last-Event-ID</td>
+                <td class="mono">/api/agent/investigations</td>
+                <td>Ouvrir une investigation</td>
+                <td class="mono">OPERATOR, ADMIN</td>
               </tr>
               <tr data-kind="post">
                 <td><span class="method method-post">POST</span></td>
-                <td class="mono">/actions/{id}/approve</td>
-                <td>Approuver une action (RBAC + biométrie PROD)</td>
-                <td class="mono">X-Environment, Idempotency-Key</td>
+                <td class="mono">/api/agent/investigations/{id}/run</td>
+                <td>Lancer ou relancer une investigation</td>
+                <td class="mono">OPERATOR, ADMIN</td>
               </tr>
-              <tr data-kind="post">
-                <td><span class="method method-post">POST</span></td>
-                <td class="mono">/actions/{id}/reject</td>
-                <td>Refuser une action et journaliser le motif</td>
-                <td class="mono">X-Environment, Idempotency-Key</td>
+              <tr data-kind="a2a">
+                <td><span class="method method-sse">A2A</span></td>
+                <td class="mono">/.well-known/agent-card.json</td>
+                <td>Carte d'agent A2A v1.0 : interfaces et capacités</td>
+                <td class="mono">public</td>
               </tr>
-              <tr data-kind="post">
-                <td><span class="method method-post">POST</span></td>
-                <td class="mono">/devices/{id}/push-token</td>
-                <td>Enregistrer ou renouveler le token FCM</td>
-                <td class="mono">Bearer JWT</td>
+              <tr data-kind="a2a">
+                <td><span class="method method-sse">A2A</span></td>
+                <td class="mono">/api/agent/a2a/v1</td>
+                <td>JSON-RPC : <code>SendMessage</code>, <code>SendStreamingMessage</code>, <code>GetTask</code>, <code>CancelTask</code>, <code>SubscribeToTask</code></td>
+                <td class="mono">CHAT, OPERATOR, ADMIN</td>
               </tr>
             </tbody>
           </table>
@@ -537,7 +558,7 @@
             <h3>Défense en profondeur</h3>
             <ul class="clean-list">
               <li><span>Chiffrement local</span><code class="mono">Keystore AES-GCM</code></li>
-              <li><span>Authentification</span><code class="mono">OAuth2 + PKCE</code></li>
+              <li><span>Authentification</span><code class="mono">Clé d'API Bearer</code></li>
               <li><span>Validation PROD</span><code class="mono">BiometricPrompt</code></li>
               <li><span>Logs réseau</span><code class="mono">Redaction auto</code></li>
               <li><span>Backup Android</span><code class="mono">allowBackup=false</code></li>
