@@ -22,24 +22,41 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
+/**
+ * Pas de filtre « Résolus » : le serveur ne publie que les alertes ouvertes, ce compte vaudrait
+ * toujours zéro.
+ */
 enum class IncidentFilter(val label: String) {
+    ALL("Tous"),
     CRITICAL("Critiques"),
     WARNINGS("Avertissements"),
-    RESOLVED("Résolus"),
-    ALL("Tous")
+    TO_QUALIFY("À qualifier");
+
+    fun accepts(incident: Incident): Boolean = when (this) {
+        ALL -> true
+        CRITICAL -> incident.isOpenWith(IncidentSeverity.P1)
+        WARNINGS -> incident.isOpenWith(IncidentSeverity.P2)
+        TO_QUALIFY -> incident.isOpenWith(IncidentSeverity.P3)
+    }
+
+    private fun Incident.isOpenWith(level: IncidentSeverity) = severity == level && status != IncidentStatus.RESOLVED
 }
+
+/** Ouverts avant résolus, puis les plus graves, puis les plus récents. */
+val INCIDENT_ORDER: Comparator<Incident> =
+    compareBy<Incident>({ it.status == IncidentStatus.RESOLVED }, { it.severity })
+        .thenByDescending { it.lastSeenEpochMs ?: 0L }
 
 data class IncidentsUiState(
     val allIncidents: List<Incident> = emptyList(),
     val actionsById: Map<String, ActionProposal> = emptyMap(),
     val filteredIncidents: List<Incident> = emptyList(),
     val searchQuery: String = "",
-    val activeFilter: IncidentFilter = IncidentFilter.CRITICAL,
-    val selectedIncidentId: String? = null,
-    val criticalCount: Int = 0,
-    val warningCount: Int = 0,
-    val resolvedCount: Int = 0
+    val activeFilter: IncidentFilter = IncidentFilter.ALL,
+    val selectedIncidentId: String? = null
 ) {
+    fun count(filter: IncidentFilter): Int = allIncidents.count(filter::accepts)
+
     val selectedIncident: Incident?
         get() = allIncidents.firstOrNull { it.id == selectedIncidentId }
 
@@ -57,7 +74,7 @@ class IncidentsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val queryFlow = MutableStateFlow("")
-    private val filterFlow = MutableStateFlow(IncidentFilter.CRITICAL)
+    private val filterFlow = MutableStateFlow(IncidentFilter.ALL)
     private val selectedIdFlow = MutableStateFlow<String?>(null)
 
     private val environment = sessionRepository.preferences
@@ -78,16 +95,7 @@ class IncidentsViewModel @Inject constructor(
         filterFlow,
         selectedIdFlow
     ) { incidents, actionsById, query, filter, selectedId ->
-        val criticalCount = incidents.count { it.severity == IncidentSeverity.P1 && it.status != IncidentStatus.RESOLVED }
-        val warningCount = incidents.count { it.severity == IncidentSeverity.P2 && it.status != IncidentStatus.RESOLVED }
-        val resolvedCount = incidents.count { it.status == IncidentStatus.RESOLVED }
-
-        val byFilter = when (filter) {
-            IncidentFilter.CRITICAL -> incidents.filter { it.severity == IncidentSeverity.P1 && it.status != IncidentStatus.RESOLVED }
-            IncidentFilter.WARNINGS -> incidents.filter { it.severity == IncidentSeverity.P2 && it.status != IncidentStatus.RESOLVED }
-            IncidentFilter.RESOLVED -> incidents.filter { it.status == IncidentStatus.RESOLVED }
-            IncidentFilter.ALL -> incidents
-        }
+        val byFilter = incidents.filter(filter::accepts).sortedWith(INCIDENT_ORDER)
 
         val filtered = if (query.isBlank()) {
             byFilter
@@ -106,10 +114,7 @@ class IncidentsViewModel @Inject constructor(
             filteredIncidents = filtered,
             searchQuery = query,
             activeFilter = filter,
-            selectedIncidentId = selectedId,
-            criticalCount = criticalCount,
-            warningCount = warningCount,
-            resolvedCount = resolvedCount
+            selectedIncidentId = selectedId
         )
     }.stateIn(
         scope = viewModelScope,

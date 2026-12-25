@@ -2,17 +2,59 @@ package com.kex.pocket.core.model
 
 import kotlinx.serialization.Serializable
 
+/** État d'un processus métier tel que le serveur le relève ; tout état illisible vaut [UNKNOWN], jamais [OK]. */
 @Serializable
-data class AgentFocus(
-    val agentId: String,
-    val agentName: String,
-    val state: AgentState,
+enum class ProcessState(val label: String) {
+    ERROR("en erreur"),
+    WARNING("en alerte"),
+    UNKNOWN("sans mesure"),
+    OK("OK")
+}
+
+@Serializable
+data class ProcessCounts(
+    val error: Int = 0,
+    val warning: Int = 0,
+    val unknown: Int = 0,
+    val ok: Int = 0
+) {
+    val total: Int
+        get() = error + warning + unknown + ok
+
+    fun of(state: ProcessState): Int = when (state) {
+        ProcessState.ERROR -> error
+        ProcessState.WARNING -> warning
+        ProcessState.UNKNOWN -> unknown
+        ProcessState.OK -> ok
+    }
+}
+
+/**
+ * Un processus surveillé.
+ *
+ * @param delayMillis retard observé ; `null` quand la donnée manque, ce qui n'est pas « aucun retard »
+ * @param alertId l'alerte ouverte la plus grave de ce processus, s'il y en a une
+ */
+@Serializable
+data class ProcessTile(
+    val id: String,
+    val name: String,
+    val state: ProcessState,
+    val delayMillis: Long? = null,
+    val alertId: String? = null
+)
+
+/** Une alerte ouverte, placée entre sa première et sa dernière observation. */
+@Serializable
+data class AlertWindow(
+    val incidentId: String,
+    val severity: IncidentSeverity,
     val title: String,
-    val objective: String,
-    val latestConclusion: String,
-    val nextStep: String,
-    val progressPercent: Int,
-    val investigationId: String? = null
+    val processName: String,
+    val occurrences: Int,
+    val firstSeenEpochMs: Long? = null,
+    val lastSeenEpochMs: Long? = null,
+    val needsDecision: Boolean = false
 )
 
 @Serializable
@@ -23,68 +65,20 @@ data class AgentSummary(
     val state: AgentState,
     val activeSkill: String?,
     val mcpToolsCount: Int,
-    val lastHeartbeatEpochMs: Long
-)
-
-@Serializable
-data class PriorityAlert(
-    val incidentId: String,
-    val severity: IncidentSeverity,
-    val title: String,
-    val subtitle: String
-)
-
-@Serializable
-data class MetricSeries(
-    val id: String,
-    val label: String,
-    val unit: String,
-    val currentValueLabel: String,
-    val points: List<Float>,
-    val chartKind: MetricChartKind,
-    val accentKind: MetricAccentKind
-)
-
-@Serializable
-enum class MetricChartKind {
-    BARS,
-    LINE
-}
-
-@Serializable
-enum class MetricAccentKind {
-    CYAN,
-    EMERALD,
-    CRIMSON
-}
-
-@Serializable
-data class ActivityEvent(
-    val id: String,
-    val timeLabel: String,
-    val epistemicType: EpistemicType,
-    val message: String,
-    val deepLink: String? = null
+    val lastHeartbeatEpochMs: Long,
+    val stateReason: String? = null
 )
 
 @Serializable
 data class OverviewSnapshot(
     val environment: KexEnvironment,
-    val healthScore: Int,
     val healthStatus: HealthStatus,
-    val healthyApps: Int,
-    val totalApps: Int,
-    val activeAgents: Int,
-    val totalAgents: Int,
-    val openIncidents: Int,
     val pendingApprovalsCount: Int,
-    val currentAgentFocus: AgentFocus,
-    val priorityAlert: PriorityAlert?,
-    val kafkaLagSeries: MetricSeries,
-    val cpuSeries: MetricSeries,
-    val dlqSeries: MetricSeries,
-    val recentActivity: List<ActivityEvent>,
     val agents: List<AgentSummary>,
     val serverTimestampEpochMs: Long,
-    val fetchedAtEpochMs: Long
+    val fetchedAtEpochMs: Long,
+    val processCounts: ProcessCounts = ProcessCounts(),
+    val processes: List<ProcessTile> = emptyList(),
+    val alerts: List<AlertWindow> = emptyList(),
+    val nextDecisionTitle: String? = null
 )

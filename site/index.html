@@ -12,7 +12,7 @@
   <meta property="og:title" content="Kex-anHarness Pocket — Cockpit SRE Android 15+" />
   <meta
     property="og:description"
-    content="Application Android 15+ native (Kotlin, Jetpack Compose, Material 3, Clean Architecture 13 modules) avec rendus Cosmic 3D SRE et gouvernance biométrique."
+    content="Application Android 15+ native (Kotlin, Jetpack Compose, Material 3, Clean Architecture 13 modules) avec graphiques d'exploitation denses et gouvernance biométrique."
   />
   <meta property="og:type" content="website" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
@@ -55,7 +55,7 @@
         <div>
           <div class="eyebrow">
             <span class="pulse-dot" aria-hidden="true"></span>
-            Android 15+ · API 35 · Cosmic 3D SRE
+            Android 15+ · API 35 · Kotlin et Compose
           </div>
           <h1>
             Le cockpit SRE mobile pour superviser vos agents
@@ -90,49 +90,22 @@
             <span class="pill">Kotlin 2.0.21</span>
             <span class="pill">Compose BOM 2024.12</span>
             <span class="pill">minSdk / targetSdk 35</span>
-            <span class="pill">AGSL RuntimeShader + Canvas 3D</span>
+            <span class="pill">Graphiques Compose Canvas</span>
             <span class="pill">Flavors mock &amp; prod</span>
           </div>
         </div>
 
-        <!-- Interactive Phone Cockpit Mockup -->
-        <div class="phone-shell" aria-label="Simulateur interactif du cockpit Kex Pocket">
+        <!-- Captures des vrais écrans, sur les données de démonstration -->
+        <div class="phone-shell" aria-label="Écrans de Kex Pocket">
           <div class="phone-screen">
-            <div class="phone-topbar">
-              <span id="phone-title" class="phone-title">SUPERVISION</span>
-              <div class="phone-controls">
-                <button id="env-toggle" class="chip-btn env-prod" type="button" title="Changer d'environnement">
-                  PROD-EU-WEST
-                </button>
-                <button id="net-toggle" class="chip-btn live" type="button" title="Simuler Offline / Live">
-                  LIVE
-                </button>
-              </div>
-            </div>
-
-            <div class="phone-body">
-              <div class="canvas-stage">
-                <span id="canvas-badge" class="canvas-badge">SystemHealthRing3D</span>
-                <canvas id="cockpit-canvas" aria-label="Aperçu Canvas 3D SRE"></canvas>
-              </div>
-
-              <div class="cockpit-card">
-                <div class="cockpit-card-header">
-                  <span id="cockpit-title" class="cockpit-card-title">Santé globale · 86% DEGRADED</span>
-                </div>
-                <p id="cockpit-meta" class="cockpit-card-meta"></p>
-              </div>
-
-              <div id="cockpit-metrics" class="cockpit-metrics"></div>
-              <div id="guard-banner" class="guard-banner ok"></div>
-            </div>
-
+            <img id="phone-shot" class="phone-shot" src="screens/supervision-dark.webp" width="720" height="1392"
+              alt="Écran Supervision, données de démonstration" />
             <div class="phone-nav" role="tablist" aria-label="Onglets du cockpit">
               <button class="phone-tab" type="button" role="tab" data-tab="supervision" aria-selected="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <circle cx="12" cy="12" r="9"/><path d="M12 12l4-3"/>
                 </svg>
-                Superv.
+                Supervision
               </button>
               <button class="phone-tab" type="button" role="tab" data-tab="incidents" aria-selected="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -151,7 +124,7 @@
                   <circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/>
                   <path d="M8.5 7l7 4M8.5 17l7-4"/>
                 </svg>
-                Invest.
+                Enquêtes
               </button>
               <button class="phone-tab" type="button" role="tab" data-tab="actions" aria-selected="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -237,7 +210,7 @@
     <section id="cockpit">
       <div class="container">
         <div class="section-header">
-          <div class="section-kicker">Expérience Cosmic 3D SRE</div>
+          <div class="section-kicker">Écrans</div>
           <h2>Les 5 écrans du cockpit mobile</h2>
           <p>
             Navigation 5 onglets, deep links natifs <code>kex://</code>, layouts adaptatifs
@@ -251,17 +224,17 @@
             <span class="card-tag">:feature:supervision</span>
             <h3>Supervision temps réel</h3>
             <p>
-              <code>SystemHealthRing3D</code>, score de santé global, focus de l'agent actif,
-              séries temporelles Kafka Lag / CPU / DLQ et bascule pause/reprise des agents.
+              Barre des états, une tuile par processus avec son retard, alertes ouvertes sur un axe
+              de 24 heures et décision en attente en tête d'écran.
             </p>
           </article>
 
           <article class="card">
             <span class="card-tag">:feature:incidents</span>
-            <h3>Incidents &amp; Topologie 3D</h3>
+            <h3>Incidents</h3>
             <p>
-              Filtrage par sévérité (<code>P1</code>–<code>P4</code>) et statut, topologie
-              isométrique <code>IncidentTopology3DCanvas</code>, preuves MCP et chronologie.
+              Une ligne par incident avec sa durée sur 24 heures, filtres comptés par gravité,
+              diagnostic, confiance, preuves MCP et décision liée.
             </p>
           </article>
 
@@ -269,19 +242,17 @@
             <span class="card-tag">:feature:agent</span>
             <h3>Dialogue Agent IA</h3>
             <p>
-              Interaction structurée avec les agents SRE, cube neural 3D
-              <code>HolographicAiCube3D</code> et suivi des états (<code>ACTIVE</code>,
-              <code>INVESTIGATING</code>, <code>WAITING_APPROVAL</code>).
+              Interaction structurée avec les agents SRE : chaque bloc dit s'il est une observation,
+              une hypothèse ou un diagnostic, avec ses preuves.
             </p>
           </article>
 
           <article class="card">
             <span class="card-tag">:feature:investigations</span>
-            <h3>Investigations &amp; Pipeline</h3>
+            <h3>Enquêtes</h3>
             <p>
-              Visualisation étape par étape via <code>InvestigationPipeline3DCanvas</code> et
-              déclenchement asynchrone de nouvelles investigations (<code>POST /investigations</code>,
-              HTTP <code>202</code>) liées à un incident ou un skill hint.
+              Temps passé dans chaque état, hypothèses et leur confiance, appels d'outils réussis,
+              sans mesure, en échec ou refusés. Lancement par <code>POST /investigations</code>.
             </p>
           </article>
 
@@ -289,7 +260,7 @@
             <span class="card-tag">:feature:actions</span>
             <h3>Gouvernance des actions</h3>
             <p>
-              Jauge de risque <code>RiskGauge3DCanvas</code>, approbation biométrique en production,
+              Risque, confiance et échéance sur une ligne, approbation biométrique en production,
               rejet motivé et journal d'audit complet traçant <code>proposed_at</code>,
               <code>approved_at</code>, <code>executed_at</code>, <code>verified_at</code> et
               <code>failed_at</code>.

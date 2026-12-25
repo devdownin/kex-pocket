@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 enum class IncidentSeverity(val code: String, val label: String) {
     P1("P1", "CRITIQUE"),
     P2("P2", "AVERTISSEMENT"),
-    P3("P3", "MINEUR"),
+    // Le serveur classe ici ce qu'il n'a pas pu mesurer : ni critique affirmé, ni bénin.
+    P3("P3", "À QUALIFIER"),
     P4("P4", "INFO")
 }
 
@@ -17,37 +18,6 @@ enum class IncidentStatus(val label: String) {
     MITIGATED("Atténué"),
     RESOLVED("Résolu")
 }
-
-@Serializable
-enum class TopologyNodeState {
-    HEALTHY,
-    WARNING,
-    CRITICAL
-}
-
-@Serializable
-data class TopologyNode(
-    val id: String,
-    val label: String,
-    val sublabel: String,
-    val state: TopologyNodeState,
-    val badgeText: String? = null,
-    val normalizedX: Float,
-    val normalizedY: Float
-)
-
-@Serializable
-data class TopologyEdge(
-    val fromNodeId: String,
-    val toNodeId: String,
-    val state: TopologyNodeState
-)
-
-@Serializable
-data class TopologyGraph(
-    val nodes: List<TopologyNode>,
-    val edges: List<TopologyEdge>
-)
 
 @Serializable
 enum class EvidenceStatus {
@@ -92,13 +62,15 @@ data class Incident(
     val businessImpact: String,
     val assignedAgent: String,
     val diagnosticSummary: String,
-    val diagnosticConfidence: Int,
-    val impactSeries: MetricSeries,
-    val topology: TopologyGraph,
+    /** `null` quand aucun diagnostic n'est chiffré : ce n'est pas une confiance de 0 %. */
+    val diagnosticConfidence: Int?,
     val evidences: List<EvidenceItem>,
     val timeline: List<TimelineEntry>,
     val linkedInvestigationId: String?,
     val linkedActionId: String?,
     val serverTimestampEpochMs: Long,
-    val fetchedAtEpochMs: Long
+    val fetchedAtEpochMs: Long,
+    val firstSeenEpochMs: Long? = null,
+    val lastSeenEpochMs: Long? = null,
+    val occurrences: Int = 0
 )

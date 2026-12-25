@@ -36,7 +36,9 @@ data class KexColorTokens(
     val amber: Color,
     val crimson: Color,
     val violet: Color,
-    val slate: Color
+    val slate: Color,
+    /** Texte posé sur un aplat plein de couleur d'état (bouton, pastille). */
+    val onAccent: Color
 )
 
 val DarkKexColors = KexColorTokens(
@@ -52,12 +54,13 @@ val DarkKexColors = KexColorTokens(
     onSurfaceSecondary = Color(0xFF94A3B8),
     cyan = Color(0xFF22D3EE),
     electricBlue = Color(0xFF3B82F6),
-    indigo = Color(0xFF6366F1),
+    indigo = Color(0xFFA5B4FC),
     emerald = Color(0xFF10B981),
     amber = Color(0xFFF59E0B),
-    crimson = Color(0xFFEF4444),
-    violet = Color(0xFF8B5CF6),
-    slate = Color(0xFF64748B)
+    crimson = Color(0xFFF87171),
+    violet = Color(0xFFA78BFA),
+    slate = Color(0xFF94A3B8),
+    onAccent = Color(0xFF04101A)
 )
 
 val LightKexColors = KexColorTokens(
@@ -71,14 +74,15 @@ val LightKexColors = KexColorTokens(
     outlineGlow = Color(0xFF0284C7),
     onSurfacePrimary = Color(0xFF0F172A),
     onSurfaceSecondary = Color(0xFF475569),
-    cyan = Color(0xFF0891B2),
+    cyan = Color(0xFF155E75),
     electricBlue = Color(0xFF2563EB),
-    indigo = Color(0xFF4F46E5),
-    emerald = Color(0xFF059669),
-    amber = Color(0xFFD97706),
-    crimson = Color(0xFFDC2626),
-    violet = Color(0xFF7C3AED),
-    slate = Color(0xFF475569)
+    indigo = Color(0xFF4338CA),
+    emerald = Color(0xFF065F46),
+    amber = Color(0xFF92400E),
+    crimson = Color(0xFFB91C1C),
+    violet = Color(0xFF6D28D9),
+    slate = Color(0xFF475569),
+    onAccent = Color.White
 )
 
 val LocalKexColors = staticCompositionLocalOf { DarkKexColors }
@@ -127,18 +131,17 @@ private val KexTypography = Typography(
         lineHeight = 17.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = KexMonoFamily,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-        letterSpacing = 0.6.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = KexMonoFamily,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 13.sp,
-        letterSpacing = 0.5.sp
+        fontSize = 12.sp,
+        lineHeight = 16.sp
     )
 )
 
@@ -163,9 +166,12 @@ fun KexTheme(
     val colorScheme = if (darkTheme) {
         darkColorScheme(
             primary = tokens.cyan,
-            onPrimary = Color(0xFF04101A),
+            onPrimary = tokens.onAccent,
             secondary = tokens.electricBlue,
             onSecondary = Color.White,
+            // Sans ces deux jetons, Material pose son violet par défaut sur les filtres actifs.
+            secondaryContainer = tokens.surfaceElevated,
+            onSecondaryContainer = tokens.onSurfacePrimary,
             tertiary = tokens.emerald,
             background = tokens.background,
             onBackground = tokens.onSurfacePrimary,
@@ -175,7 +181,7 @@ fun KexTheme(
             onSurfaceVariant = tokens.onSurfaceSecondary,
             outline = tokens.outline,
             error = tokens.crimson,
-            onError = Color.White
+            onError = tokens.onAccent
         )
     } else {
         lightColorScheme(
@@ -183,6 +189,9 @@ fun KexTheme(
             onPrimary = Color.White,
             secondary = tokens.cyan,
             onSecondary = Color.White,
+            // Sans ces deux jetons, Material pose son violet par défaut sur les filtres actifs.
+            secondaryContainer = tokens.surfaceElevated,
+            onSecondaryContainer = tokens.onSurfacePrimary,
             tertiary = tokens.emerald,
             background = tokens.background,
             onBackground = tokens.onSurfacePrimary,
@@ -192,7 +201,7 @@ fun KexTheme(
             onSurfaceVariant = tokens.onSurfaceSecondary,
             outline = tokens.outline,
             error = tokens.crimson,
-            onError = Color.White
+            onError = tokens.onAccent
         )
     }
 

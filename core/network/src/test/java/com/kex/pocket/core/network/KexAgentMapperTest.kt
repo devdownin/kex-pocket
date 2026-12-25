@@ -3,11 +3,14 @@ package com.kex.pocket.core.network
 import com.kex.pocket.core.model.ActionRisk
 import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.HealthStatus
-import com.kex.pocket.core.model.IncidentSeverity
+import com.kex.pocket.core.model.HypothesisStatus
 import com.kex.pocket.core.model.IncidentStatus
+import com.kex.pocket.core.model.InvestigationPhaseKind
 import com.kex.pocket.core.model.InvestigationStatus
 import com.kex.pocket.core.model.InvestigationStepState
 import com.kex.pocket.core.model.KexEnvironment
+import com.kex.pocket.core.model.ProcessCounts
+import com.kex.pocket.core.model.ProcessState
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,15 +56,56 @@ class KexAgentMapperTest {
         val overview = KexAgentMapper.toOverview(dto, env, now)
 
         assertEquals(HealthStatus.DEGRADED, overview.healthStatus)
-        // 2 OK sur 3 processus mesurés : l'inconnu n'entre ni au numérateur ni au dénominateur.
-        assertEquals(67, overview.healthScore)
-        assertEquals(4, overview.totalApps)
+        assertEquals(ProcessCounts(error = 0, warning = 1, unknown = 1, ok = 2), overview.processCounts)
+        assertEquals(4, overview.processCounts.total)
         assertEquals(1, overview.pendingApprovalsCount)
-        assertEquals(AgentState.ACTIVE, overview.currentAgentFocus.state)
-        assertEquals("alr-1", overview.priorityAlert?.incidentId)
-        assertEquals(IncidentSeverity.P2, overview.priorityAlert?.severity)
-        assertTrue(overview.kafkaLagSeries.points.isEmpty())
+        assertEquals("Redémarrer orders-consumer", overview.nextDecisionTitle)
+        assertEquals(AgentState.ACTIVE, overview.agents.single().state)
         assertEquals(KexAgentMapper.SUPERVISOR_AGENT_ID, overview.agents.single().id)
+    }
+
+    @Test
+    fun `a process tile keeps its missing delay and points to its worst alert`() {
+        val dto = SupervisionOverviewDto(
+            agent = AgentStatusDto(),
+            processes = listOf(
+                ProcessSnapshotDto(processId = "p-ok", name = "Zoé", state = "OK", delayMillis = 0),
+                ProcessSnapshotDto(processId = "p-new", name = "Stock", state = "PAUSED"),
+                ProcessSnapshotDto(processId = "p-err", name = "Commandes", state = "ERROR", delayMillis = 90_000)
+            ),
+            alerts = listOf(
+                AlertDto(id = "warn", processId = "p-err", severity = "WARNING"),
+                AlertDto(id = "crit", processId = "p-err", severity = "ERROR")
+            )
+        )
+        val tiles = KexAgentMapper.toOverview(dto, env, now).processes
+
+        assertEquals(listOf("p-err", "p-new", "p-ok"), tiles.map { it.id })
+        assertEquals("crit", tiles[0].alertId)
+        // Un état inconnu du mobile n'est pas sain, et un retard absent n'est pas nul.
+        assertEquals(ProcessState.UNKNOWN, tiles[1].state)
+        assertNull(tiles[1].delayMillis)
+        assertEquals(0L, tiles[2].delayMillis)
+    }
+
+    @Test
+    fun `an alert window keeps the dates of the server and never a made up one`() {
+        val dto = json.decodeFromString<SupervisionOverviewDto>(overviewJson)
+        val window = KexAgentMapper.toOverview(dto, env, now).alerts.single()
+        assertEquals(KexAgentMapper.epochMs("2026-12-15T09:30:00Z"), window.firstSeenEpochMs)
+        assertEquals(KexAgentMapper.epochMs("2026-12-15T10:00:00Z"), window.lastSeenEpochMs)
+        assertEquals(3, window.occurrences)
+        assertTrue(window.needsDecision)
+
+        val undated = SupervisionOverviewDto(agent = AgentStatusDto(), alerts = listOf(AlertDto(id = "a", firstSeenAt = "hier")))
+        assertNull(KexAgentMapper.toOverview(undated, env, now).alerts.single().firstSeenEpochMs)
+    }
+
+    @Test
+    fun `an absent confidence stays absent instead of reading zero percent`() {
+        assertNull(KexAgentMapper.toIncident(AlertDto(id = "a"), env, now).diagnosticConfidence)
+        assertNull(KexAgentMapper.toAction(DecisionDto(id = "d"), emptyMap(), null, env, now).diagnosticConfidence)
+        assertEquals(0, KexAgentMapper.toIncident(AlertDto(id = "a", confidence = 0.0), env, now).diagnosticConfidence)
     }
 
     @Test
@@ -81,7 +125,8 @@ class KexAgentMapperTest {
         assertEquals(82, incident.diagnosticConfidence)
         assertEquals("dec-1", incident.linkedActionId)
         assertEquals("kex_consumer_lag", incident.evidences.single().toolName)
-        assertTrue(incident.topology.nodes.isEmpty())
+        assertEquals("Consommateur lent", incident.businessImpact)
+        assertEquals("Partition 3 bloquée", incident.diagnosticSummary)
     }
 
     @Test
@@ -99,6 +144,7 @@ class KexAgentMapperTest {
 
         val expired = pending.copy(status = "EXPIRED", resolvedAt = "2026-12-15T10:30:00Z")
         assertFalse(KexAgentMapper.lifecycle(expired).isPendingDecision)
+        assertEquals("Expirée sans décision", KexAgentMapper.lifecycle(expired).failureReason)
     }
 
     @Test
@@ -107,10 +153,13 @@ class KexAgentMapperTest {
             expiresAt = "2026-12-15T10:30:00Z")
         val undeclared = KexAgentMapper.toAction(decision, emptyMap(), null, env, KexAgentMapper.epochMs("2026-12-15T10:00:00Z")!!)
         assertEquals(ActionRisk.HIGH, undeclared.risk)
-        assertEquals(1800, undeclared.expiresInSeconds)
+        assertNull(undeclared.riskLevel)
+        assertEquals(KexAgentMapper.epochMs("2026-12-15T10:00:00Z"), undeclared.proposedAtEpochMs)
+        assertEquals(KexAgentMapper.epochMs("2026-12-15T10:30:00Z"), undeclared.expiresAtEpochMs)
 
         val declared = KexAgentMapper.toAction(decision, mapOf("RESTART_CONSUMER" to "N1"), "alr-1", env, now)
         assertEquals(ActionRisk.LOW, declared.risk)
+        assertEquals(1, declared.riskLevel)
         assertEquals("alr-1", declared.linkedIncidentId)
     }
 
@@ -137,6 +186,7 @@ class KexAgentMapperTest {
         assertEquals("KafkaLagHigh", inv.title)
         assertEquals(InvestigationStatus.WAITING_APPROVAL, inv.status)
         assertNull(inv.progressPercent)
+        assertEquals(4, inv.toolCallCount)
 
         val detail = json.decodeFromString<InvestigationDto>(
             """{"id":"INV-1","tenant":"t","dedup_key":"k","state":"CLOSED",
@@ -152,8 +202,57 @@ class KexAgentMapperTest {
         val full = KexAgentMapper.toInvestigation(detail, env, now)
         assertEquals(InvestigationStatus.COMPLETED, full.status)
         assertEquals(2, full.steps.size)
-        assertEquals(InvestigationStepState.FAILED, full.steps[1].state)
+        assertEquals(InvestigationStepState.DONE, full.steps[0].state)
+        assertEquals(KexAgentMapper.epochMs("2026-12-15T09:05:00Z"), full.steps[0].executedAtEpochMs)
+        // Un refus de la politique n'est pas une panne de l'outil.
+        assertEquals(InvestigationStepState.REFUSED, full.steps[1].state)
+        assertFalse(full.steps[1].measured!!)
+        val hypothesis = full.hypotheses.single()
+        assertEquals(90, hypothesis.confidencePercent)
         assertEquals("alr-1", full.linkedIncidentId)
         assertEquals("Partition 3 bloquée", full.conclusion)
     }
+
+    @Test
+    fun `an open hypothesis is never shown as a conclusion`() {
+        val detail = InvestigationDto(
+            id = "INV-1",
+            hypotheses = listOf(HypothesisDto(hypothesisId = "h1", statement = "Partition bloquée", status = "SUPPORTED"))
+        )
+        val inv = KexAgentMapper.toInvestigation(detail, env, now)
+        assertNull(inv.conclusion)
+        assertEquals(HypothesisStatus.SUPPORTED, inv.hypotheses.single().status)
+        assertNull(inv.hypotheses.single().confidencePercent)
+        assertEquals(HypothesisStatus.UNKNOWN, KexAgentMapper.hypothesisStatus("À_VENIR"))
+    }
+
+    @Test
+    fun `the path keeps every visit of a state and stays open while the investigation runs`() {
+        val phases = KexAgentMapper.phases(
+            investigation("INGESTED" to "INVESTIGATING", "INVESTIGATING" to "EVALUATING", "EVALUATING" to "INVESTIGATING")
+        )
+        assertEquals(listOf("INGESTED", "INVESTIGATING", "EVALUATING", "INVESTIGATING"), phases.map { it.state })
+        assertEquals(phases[1].startedAtEpochMs, phases[0].endedAtEpochMs)
+        assertNull(phases.last().endedAtEpochMs)
+
+        val closed = KexAgentMapper.phases(investigation("INGESTED" to "CLOSED"))
+        assertEquals(InvestigationPhaseKind.CLOSED, closed.last().kind)
+        assertEquals(closed.last().startedAtEpochMs, closed.last().endedAtEpochMs)
+    }
+
+    @Test
+    fun `an unreadable date empties the path instead of stretching a neighbour`() {
+        val detail = investigation("INGESTED" to "TRIAGED", "TRIAGED" to "INVESTIGATING")
+        val broken = detail.copy(events = detail.events.mapIndexed { i, e -> if (i == 0) e.copy(at = "bientôt") else e })
+        assertTrue(KexAgentMapper.phases(broken).isEmpty())
+        assertTrue(KexAgentMapper.phases(detail.copy(createdAt = null)).isEmpty())
+    }
+
+    private fun investigation(vararg moves: Pair<String, String>) = InvestigationDto(
+        id = "INV-1",
+        createdAt = "2026-12-15T09:00:00Z",
+        events = moves.mapIndexed { i, (from, to) ->
+            InvestigationEventDto(from = from, to = to, at = "2026-12-15T09:0${i + 1}:00Z")
+        }
+    )
 }

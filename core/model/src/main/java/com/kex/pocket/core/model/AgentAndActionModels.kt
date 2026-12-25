@@ -35,7 +35,6 @@ data class AgentMessage(
     val epistemicBlocks: List<EpistemicBlockData> = emptyList(),
     val evidences: List<EvidenceItem> = emptyList(),
     val recommendationCta: AgentRecommendationCta? = null,
-    val showHeroAiCube: Boolean = false,
     val liveStatusLabel: String? = null
 )
 
@@ -70,8 +69,47 @@ enum class InvestigationStepState(val label: String) {
     DONE("Terminé"),
     RUNNING("En cours"),
     PENDING("En attente"),
-    FAILED("Échec")
+    FAILED("Échec"),
+    REFUSED("Refusé"),
+    UNKNOWN("Indéterminé")
 }
+
+/** Ce que le temps passé dans un état dit de l'enquête : c'est lui qui donne la couleur du parcours. */
+@Serializable
+enum class InvestigationPhaseKind {
+    WORK,
+    WAITING_HUMAN,
+    FAILED,
+    CLOSED
+}
+
+/** Un passage dans un état du serveur ; [endedAtEpochMs] est nul tant que l'enquête y est encore. */
+@Serializable
+data class InvestigationPhase(
+    val state: String,
+    val label: String,
+    val kind: InvestigationPhaseKind,
+    val startedAtEpochMs: Long,
+    val endedAtEpochMs: Long? = null
+)
+
+@Serializable
+enum class HypothesisStatus(val label: String) {
+    CONFIRMED("Confirmée"),
+    SUPPORTED("Soutenue"),
+    PROPOSED("Proposée"),
+    INCONCLUSIVE("Non conclue"),
+    REFUTED("Réfutée"),
+    UNKNOWN("Statut illisible")
+}
+
+@Serializable
+data class InvestigationHypothesis(
+    val id: String,
+    val statement: String,
+    val status: HypothesisStatus,
+    val confidencePercent: Int? = null
+)
 
 @Serializable
 data class InvestigationStep(
@@ -83,7 +121,10 @@ data class InvestigationStep(
     val progressPercent: Int?,
     val mcpTool: String,
     val summary: String,
-    val rawOutput: String
+    val rawOutput: String,
+    val executedAtEpochMs: Long? = null,
+    /** Un appel réussi peut ne rien avoir mesuré ; `null` quand le serveur ne le dit pas. */
+    val measured: Boolean? = null
 )
 
 @Serializable
@@ -105,14 +146,17 @@ data class Investigation(
     val linkedIncidentId: String?,
     val linkedActionId: String?,
     val serverTimestampEpochMs: Long,
-    val fetchedAtEpochMs: Long
+    val fetchedAtEpochMs: Long,
+    val phases: List<InvestigationPhase> = emptyList(),
+    val hypotheses: List<InvestigationHypothesis> = emptyList(),
+    val toolCallCount: Int? = null
 )
 
 @Serializable
-enum class ActionRisk(val label: String, val normalizedNeedle: Float) {
-    LOW("FAIBLE", 0.18f),
-    MODERATE("MODÉRÉ", 0.54f),
-    HIGH("ÉLEVÉ", 0.86f)
+enum class ActionRisk(val label: String) {
+    LOW("Faible"),
+    MODERATE("Modéré"),
+    HIGH("Élevé")
 }
 
 @Serializable
@@ -147,16 +191,20 @@ data class ActionProposal(
     val reason: String,
     val evidenceContext: String,
     val linkedIncidentId: String?,
-    val diagnosticConfidence: Int,
+    val diagnosticConfidence: Int?,
     val expectedOutcome: String,
     val risk: ActionRisk,
     val riskSubtitle: String,
     val requiredRole: String,
-    val expiresInSeconds: Int,
     val lifecycle: ActionLifecycleSteps,
     val postVerificationSummary: String? = null,
     val serverTimestampEpochMs: Long,
-    val fetchedAtEpochMs: Long
+    val fetchedAtEpochMs: Long,
+    /** Niveau N0 à N3 déclaré par le serveur ; `null` quand la capacité n'en déclare pas. */
+    val riskLevel: Int? = null,
+    val proposedAtEpochMs: Long? = null,
+    /** `null` : le serveur n'a pas fixé d'échéance. */
+    val expiresAtEpochMs: Long? = null
 )
 
 @Serializable
