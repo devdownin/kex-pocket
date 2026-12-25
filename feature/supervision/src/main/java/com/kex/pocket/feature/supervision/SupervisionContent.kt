@@ -60,6 +60,7 @@ internal fun SupervisionContent(
     onOpenActions: () -> Unit,
     onToggleAgent: (String) -> Unit,
     onOpenTopics: () -> Unit,
+    onOpenPerformance: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -80,7 +81,7 @@ internal fun SupervisionContent(
             }
         }
         item { ProcessesSection(overview = overview, onOpenIncident = onOpenIncident) }
-        item { TopicsEntryRow(onClick = onOpenTopics) }
+        item { EntryRow(text = "Topics Kafka et lag des groupes", onClick = onOpenTopics) }
         item {
             AlertsSection(
                 alerts = overview.alerts,
@@ -99,6 +100,7 @@ internal fun SupervisionContent(
                 }
             }
         }
+        item { EntryRow(text = "Performance de l'agent", onClick = onOpenPerformance) }
     }
 }
 
@@ -214,7 +216,7 @@ private fun ProcessGrid(processes: List<ProcessTile>, onOpenIncident: (String) -
 }
 
 @Composable
-private fun TopicsEntryRow(onClick: () -> Unit) {
+private fun EntryRow(text: String, onClick: () -> Unit) {
     val colors = LocalKexColors.current
     KexGlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -228,7 +230,7 @@ private fun TopicsEntryRow(onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Topics Kafka et lag des groupes",
+                text = text,
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.onSurfacePrimary,
                 modifier = Modifier.weight(1f)

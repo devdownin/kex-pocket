@@ -79,6 +79,7 @@ import com.kex.pocket.feature.actions.ActionsScreen
 import com.kex.pocket.feature.agent.AgentScreen
 import com.kex.pocket.feature.incidents.IncidentsScreen
 import com.kex.pocket.feature.investigations.InvestigationsScreen
+import com.kex.pocket.feature.supervision.PerformanceScreen
 import com.kex.pocket.feature.supervision.SupervisionScreen
 import com.kex.pocket.feature.supervision.TopicsScreen
 
@@ -120,8 +121,8 @@ fun KexAppRoot(
         var apiKeyDraft by remember { mutableStateOf("") }
 
         fun navigateToTab(route: String) {
-            // Depuis les topics, l'onglet Supervision ramène à sa page d'accueil au lieu de restaurer la même.
-            if (currentRoute == TOPICS_ROUTE && route == KexTab.SUPERVISION.baseRoute) {
+            // Depuis un écran ouvert par elle, l'onglet Supervision ramène à sa page d'accueil au lieu de restaurer la même.
+            if (currentRoute in SUPERVISION_SUB_ROUTES && route == KexTab.SUPERVISION.baseRoute) {
                 navController.popBackStack(route, inclusive = false)
                 return
             }
@@ -215,8 +216,13 @@ fun KexAppRoot(
                                 onOpenIncident = { id -> navController.navigate("incidents?incidentId=$id") },
                                 onOpenIncidents = { navigateToTab(KexTab.INCIDENTS.baseRoute) },
                                 onOpenActions = { navigateToTab(KexTab.ACTIONS.baseRoute) },
-                                onOpenTopics = { navController.navigate(TOPICS_ROUTE) { launchSingleTop = true } }
+                                onOpenTopics = { navController.navigate(TOPICS_ROUTE) { launchSingleTop = true } },
+                                onOpenPerformance = { navController.navigate(PERFORMANCE_ROUTE) { launchSingleTop = true } }
                             )
+                        }
+
+                        composable(route = PERFORMANCE_ROUTE) {
+                            PerformanceScreen(onBack = { navController.popBackStack() })
                         }
 
                         composable(route = TOPICS_ROUTE) {
@@ -412,6 +418,8 @@ private fun CompactChrome(content: @Composable () -> Unit) {
 
 private const val MAX_CHROME_FONT_SCALE = 1f
 private const val TOPICS_ROUTE = "supervision/topics"
+private const val PERFORMANCE_ROUTE = "supervision/performance"
+private val SUPERVISION_SUB_ROUTES = setOf(TOPICS_ROUTE, PERFORMANCE_ROUTE)
 
 /** Une seule ligne : titre, environnement, fraîcheur et notifications, pour laisser l'écran aux données. */
 @Composable

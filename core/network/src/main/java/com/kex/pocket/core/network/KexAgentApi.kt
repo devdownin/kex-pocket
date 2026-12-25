@@ -25,6 +25,9 @@ interface KexAgentApi {
     @GET("api/agent/supervision/history")
     suspend fun getHistory(@Query("limit") limit: Int): SupervisionHistoryDto
 
+    @GET("api/agent/supervision/performance")
+    suspend fun getPerformance(): AgentPerformanceDto
+
     /** Léger : sert de battement de cœur à la place du flux SSE qui n'existe pas côté serveur. */
     @GET("api/agent/supervision/status")
     suspend fun getStatus(): AgentStatusDto
@@ -274,6 +277,25 @@ data class InvestigationIngestionDto(
 
 /** Le code HTTP d'un échec Retrofit, sans exposer Retrofit aux modules qui appellent l'API. */
 fun Throwable.httpStatusOrNull(): Int? = (this as? retrofit2.HttpException)?.code()
+
+/** Compteurs sans valeur par défaut : une réponse incomplète doit échouer, pas se lire comme des zéros. */
+@Serializable
+data class AgentPerformanceDto(
+    val cycles: Int,
+    val cyclesFailed: Int,
+    val averageCycleMillis: Long? = null,
+    val decisionsTaken: Int,
+    val autonomousDecisions: Int,
+    val humanApprovals: Int,
+    val humanRejections: Int,
+    val relevanceRate: Double? = null,
+    val actionsExecuted: Int,
+    val actionsFailed: Int,
+    val actionsBlocked: Int,
+    val approvalsExpired: Int,
+    val actionsSimulated: Int,
+    val averageResolutionMillis: Long? = null
+)
 
 @Serializable
 data class SupervisionHistoryDto(

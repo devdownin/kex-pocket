@@ -7,6 +7,7 @@ import com.kex.pocket.core.model.ConnectionState
 import com.kex.pocket.core.model.HealthStatus
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.OverviewSnapshot
+import com.kex.pocket.core.model.PerformanceReading
 import com.kex.pocket.core.model.UiState
 import com.kex.pocket.core.model.UserRole
 import com.kex.pocket.data.KexSessionRepository
@@ -80,6 +81,7 @@ class SupervisionViewModelTest {
         )
 
         override fun observeOverview(environment: KexEnvironment): Flow<OverviewSnapshot> = MutableStateFlow(snap)
+        override suspend fun agentPerformance(environment: KexEnvironment) = PerformanceReading(now, unavailable = "—")
         override suspend fun toggleAgentPause(agentId: String) {}
         override suspend fun forceRefresh() {}
     }

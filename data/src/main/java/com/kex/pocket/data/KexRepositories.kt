@@ -12,6 +12,7 @@ import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.LagTrend
 import com.kex.pocket.core.model.NotificationEntry
 import com.kex.pocket.core.model.OverviewSnapshot
+import com.kex.pocket.core.model.PerformanceReading
 import com.kex.pocket.core.model.QuickPrompt
 import com.kex.pocket.core.model.TopicCatalog
 import com.kex.pocket.core.model.TopicLag
@@ -34,6 +35,7 @@ interface KexSessionRepository {
 
 interface SupervisionRepository {
     fun observeOverview(environment: KexEnvironment): Flow<OverviewSnapshot>
+    suspend fun agentPerformance(environment: KexEnvironment): PerformanceReading
     suspend fun toggleAgentPause(agentId: String)
     suspend fun forceRefresh()
 }
