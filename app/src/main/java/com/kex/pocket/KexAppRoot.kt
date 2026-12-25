@@ -343,7 +343,7 @@ fun KexAppRoot(
             )
         }
 
-        // Demo / Diagnostic Control Panel (tap on SSE · Live badge)
+        // Demo / Diagnostic Control Panel (tap on the freshness badge)
         if (showDemoControlsDialog) {
             AlertDialog(
                 onDismissRequest = { showDemoControlsDialog = false },

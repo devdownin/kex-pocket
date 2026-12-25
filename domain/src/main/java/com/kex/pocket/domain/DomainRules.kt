@@ -34,8 +34,8 @@ class FreshnessEvaluator(
                 "STALE · ${mins}m"
             }
 
-            connectionState == ConnectionState.RECONNECTING -> "SSE · Reconnexion"
-            else -> "SSE · Live"
+            connectionState == ConnectionState.RECONNECTING -> "RECONNEXION"
+            else -> "LIVE"
         }
         return FreshnessResult(
             isStale = isStale,

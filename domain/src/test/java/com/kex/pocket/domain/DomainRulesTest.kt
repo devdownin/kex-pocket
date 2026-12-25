@@ -24,7 +24,19 @@ class DomainRulesTest {
             connectionState = ConnectionState.LIVE
         )
         assertFalse(result.isStale)
-        assertEquals("SSE · Live", result.displayLabel)
+        assertEquals("LIVE", result.displayLabel)
+    }
+
+    @Test
+    fun `freshness says reconnecting without naming a transport the app no longer uses`() {
+        val evaluator = FreshnessEvaluator(staleThresholdSeconds = 120L)
+        val now = 1_000_000L
+        val result = evaluator.evaluate(
+            lastSyncedEpochMs = now - 30_000L,
+            nowEpochMs = now,
+            connectionState = ConnectionState.RECONNECTING
+        )
+        assertEquals("RECONNEXION", result.displayLabel)
     }
 
     @Test
