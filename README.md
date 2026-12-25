@@ -17,7 +17,7 @@ Client mobile natif **Android 15+ (API 35)** pour superviser les agents SRE **Ke
 ## Points clés
 
 - **Android 15+ pur** : Kotlin `2.0.21`, Jetpack Compose (BOM `2024.12.01`), Material 3, Edge-to-Edge, Predictive Back, `WindowSizeClass`, double thème Sombre/Clair et mode `Reduced Motion`.
-- **Identité « Cosmic 3D SRE »** : shader GPU AGSL `RuntimeShader` + 5 composants Canvas 3D (`SystemHealthRing3D`, `IncidentTopology3DCanvas`, `HolographicAiCube3D`, `InvestigationPipeline3DCanvas`, `RiskGauge3DCanvas`).
+- **Écrans denses et graphiques** : barre des états, tuiles des processus, alertes sur un axe de 24 heures, parcours d'enquête, risque, confiance et échéance. Un graphique ne montre que ce que le serveur fournit ; une valeur absente se lit « — ».
 - **Intégration Kex-anHarness** :
   - **REST (`/api/agent/...`)** : vue d'ensemble de la supervision, alertes (incidents), décisions (actions) et leur approbation, audit, enquêtes ; battement de cœur sur `supervision/status` et cache Room horodaté.
   - **Client A2A v1.0 (JSON-RPC 2.0 + SSE)** : carte `/.well-known/agent-card.json`, dialogue `SendStreamingMessage` sur l'endpoint déclaré par la carte, repli `SendMessage`, états `TASK_STATE_*`.
@@ -32,7 +32,7 @@ Client mobile natif **Android 15+ (API 35)** pour superviser les agents SRE **Ke
 | **Application** | `:app` | Hilt, `MainActivity`, navigation 5 onglets, deep links `kex://`, smoke test instrumenté |
 | **Features (MVVM)** | `:feature:supervision`, `:feature:incidents`, `:feature:agent`, `:feature:investigations`, `:feature:actions` | Les 5 écrans du cockpit SRE |
 | **Domaine & Données** | `:domain`, `:data` | Règles métier pures (JaCoCo ≥ 75 %), repositories `mock` et `prod` (REST/SSE + A2A + Room) |
-| **Core** | `:core:model`, `:core:designsystem`, `:core:network`, `:core:database`, `:core:security` | Modèles, Cosmic 3D UI (+ tests Robolectric API 35), Retrofit/SSE/A2A (+ tests `MockWebServer`), Room/DataStore, Keystore/Biométrie |
+| **Core** | `:core:model`, `:core:designsystem`, `:core:network`, `:core:database`, `:core:security` | Modèles, graphiques Compose (+ tests Robolectric API 35), Retrofit/SSE/A2A (+ tests `MockWebServer`), Room/DataStore, Keystore/Biométrie |
 
 ---
 

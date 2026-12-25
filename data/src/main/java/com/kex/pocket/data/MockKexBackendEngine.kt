@@ -5,13 +5,12 @@ import com.kex.pocket.core.database.UserPreferencesStore
 import com.kex.pocket.core.model.ActionLifecycleSteps
 import com.kex.pocket.core.model.ActionProposal
 import com.kex.pocket.core.model.ActionRisk
-import com.kex.pocket.core.model.ActivityEvent
 import com.kex.pocket.core.model.AgentContextBanner
-import com.kex.pocket.core.model.AgentFocus
 import com.kex.pocket.core.model.AgentMessage
 import com.kex.pocket.core.model.AgentRecommendationCta
 import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.AgentSummary
+import com.kex.pocket.core.model.AlertWindow
 import com.kex.pocket.core.model.AuditEntry
 import com.kex.pocket.core.model.ComparisonRow
 import com.kex.pocket.core.model.ConnectionState
@@ -20,27 +19,26 @@ import com.kex.pocket.core.model.EpistemicType
 import com.kex.pocket.core.model.EvidenceItem
 import com.kex.pocket.core.model.EvidenceStatus
 import com.kex.pocket.core.model.HealthStatus
+import com.kex.pocket.core.model.HypothesisStatus
 import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.IncidentSeverity
 import com.kex.pocket.core.model.IncidentStatus
 import com.kex.pocket.core.model.Investigation
+import com.kex.pocket.core.model.InvestigationHypothesis
+import com.kex.pocket.core.model.InvestigationPhase
+import com.kex.pocket.core.model.InvestigationPhaseKind
 import com.kex.pocket.core.model.InvestigationStatus
 import com.kex.pocket.core.model.InvestigationStep
 import com.kex.pocket.core.model.InvestigationStepState
 import com.kex.pocket.core.model.KexEnvironment
-import com.kex.pocket.core.model.MetricAccentKind
-import com.kex.pocket.core.model.MetricChartKind
-import com.kex.pocket.core.model.MetricSeries
 import com.kex.pocket.core.model.NotificationEntry
 import com.kex.pocket.core.model.OverviewSnapshot
-import com.kex.pocket.core.model.PriorityAlert
+import com.kex.pocket.core.model.ProcessCounts
+import com.kex.pocket.core.model.ProcessState
+import com.kex.pocket.core.model.ProcessTile
 import com.kex.pocket.core.model.QuickPrompt
 import com.kex.pocket.core.model.SseEvent
 import com.kex.pocket.core.model.TimelineEntry
-import com.kex.pocket.core.model.TopologyEdge
-import com.kex.pocket.core.model.TopologyGraph
-import com.kex.pocket.core.model.TopologyNode
-import com.kex.pocket.core.model.TopologyNodeState
 import com.kex.pocket.core.model.UserRole
 import com.kex.pocket.domain.ActionApprovalGuard
 import com.kex.pocket.domain.ApprovalGuardResult
@@ -62,7 +60,6 @@ import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.sin
 
 /**
  * Reactive in-memory SRE Backend Engine powering the `mock` flavor.
@@ -152,63 +149,21 @@ class MockKexBackendEngine @Inject constructor(
                 if (!deduplicator.accept(event)) continue
                 _lastSyncedEpochMs.value = now
 
-                // Live telemetry micro-updates for sparklines & active investigation progress
+                // Chaque relevé avance l'horloge des graphiques : axe des alertes, enquête en cours.
                 _overviews.update { map ->
-                    map.mapValues { (env, snap) ->
-                        val wave = sin(tick * 0.7).toFloat()
-                        val nextProgress = if (snap.currentAgentFocus.state == AgentState.INVESTIGATING) {
-                            val base = snap.currentAgentFocus.progressPercent
-                            if (base >= 94) 72 else base + 2
-                        } else {
-                            snap.currentAgentFocus.progressPercent
-                        }
-                        val nextLag = (snap.kafkaLagSeries.points.drop(1) +
-                            (snap.kafkaLagSeries.points.last() + wave * 0.6f).coerceIn(2f, 16f))
-                        val nextCpu = (snap.cpuSeries.points.drop(1) +
-                            (snap.cpuSeries.points.last() + wave * 3.5f).coerceIn(25f, 88f))
-                        val nextDlq = (snap.dlqSeries.points.drop(1) +
-                            (snap.dlqSeries.points.last() + wave * 0.4f).coerceIn(1f, 12f))
-
-                        snap.copy(
-                            currentAgentFocus = snap.currentAgentFocus.copy(progressPercent = nextProgress),
-                            kafkaLagSeries = snap.kafkaLagSeries.copy(points = nextLag),
-                            cpuSeries = snap.cpuSeries.copy(points = nextCpu),
-                            dlqSeries = snap.dlqSeries.copy(points = nextDlq),
-                            serverTimestampEpochMs = now,
-                            fetchedAtEpochMs = now
+                    map.mapValues { (_, snap) -> snap.copy(serverTimestampEpochMs = now, fetchedAtEpochMs = now) }
+                }
+                _incidents.update { list ->
+                    list.map { incident ->
+                        val isOpen = incident.status == IncidentStatus.OPEN || incident.status == IncidentStatus.INVESTIGATING
+                        incident.copy(
+                            fetchedAtEpochMs = now,
+                            lastSeenEpochMs = if (isOpen) now else incident.lastSeenEpochMs
                         )
                     }
                 }
-
-                // Update live step 4 progress on Investigation #1042
                 _investigations.update { list ->
-                    list.map { inv ->
-                        if (inv.id == "INV-1042" && inv.status == InvestigationStatus.RUNNING) {
-                            val updatedSteps = inv.steps.map { step ->
-                                if (step.state == InvestigationStepState.RUNNING) {
-                                    val next = ((step.progressPercent ?: 78) + 2).let { if (it > 96) 76 else it }
-                                    step.copy(progressPercent = next)
-                                } else {
-                                    step
-                                }
-                            }
-                            val activePct = updatedSteps.firstOrNull { it.state == InvestigationStepState.RUNNING }?.progressPercent
-                            inv.copy(steps = updatedSteps, progressPercent = activePct ?: inv.progressPercent)
-                        } else {
-                            inv
-                        }
-                    }
-                }
-
-                // Decrement pending action countdowns
-                _actions.update { list ->
-                    list.map { act ->
-                        if (act.lifecycle.isPendingDecision && act.expiresInSeconds > 10) {
-                            act.copy(expiresInSeconds = act.expiresInSeconds - 3)
-                        } else {
-                            act
-                        }
-                    }
+                    list.map { inv -> if (inv.status == InvestigationStatus.RUNNING) inv.copy(fetchedAtEpochMs = now) else inv }
                 }
             }
         }
@@ -248,8 +203,7 @@ class MockKexBackendEngine @Inject constructor(
                         agent
                     }
                 }
-                val activeCount = updatedAgents.count { it.state != AgentState.PAUSED && it.state != AgentState.ERROR }
-                snap.copy(agents = updatedAgents, activeAgents = activeCount)
+                snap.copy(agents = updatedAgents)
             }
         }
     }
@@ -417,9 +371,16 @@ class MockKexBackendEngine @Inject constructor(
             progressPercent = 20,
             mcpTools = listOf("prometheus-prod", "kafka-explorer"),
             steps = listOf(
-                InvestigationStep("s1", 1, "Collecte métriques", InvestigationStepState.DONE, "0.6s", 100, "prometheus-prod", "Métriques collectées", """{"status":"ok"}"""),
-                InvestigationStep("s2", 2, "Corrélation logs & traces", InvestigationStepState.RUNNING, null, 20, "k8s-logs", "Analyse en cours", """{"running":true}"""),
-                InvestigationStep("s3", 3, "Formulation recommandation", InvestigationStepState.PENDING, null, null, "harness-planner", "En attente", "{}")
+                InvestigationStep(
+                    "s1", 1, "Collecte métriques", InvestigationStepState.DONE, "0.6s", 100,
+                    "prometheus-prod", "Métriques collectées",
+                    """{"status":"ok"}"""
+                ),
+                InvestigationStep(
+                    "s2", 2, "Corrélation logs & traces", InvestigationStepState.RUNNING, null, 20,
+                    "k8s-logs", "Analyse en cours",
+                    """{"running":true}"""
+                )
             ),
             conclusion = null,
             linkedIncidentId = incidentId,
@@ -497,22 +458,23 @@ class MockKexBackendEngine @Inject constructor(
                 }
             }
 
-            // Improve system health score in Overview after successful verified action
+            // Une action vérifiée referme l'incident qui l'avait motivée, et lui seul.
+            _incidents.update { list ->
+                list.map { if (it.id == target.linkedIncidentId) it.copy(status = IncidentStatus.RESOLVED) else it }
+            }
             _overviews.update { map ->
                 val snap = map[target.environment] ?: return@update map
-                map + (target.environment to snap.copy(
-                    healthScore = (snap.healthScore + 11).coerceAtMost(99),
-                    healthStatus = HealthStatus.HEALTHY,
+                val processes = snap.processes.map { tile ->
+                    if (tile.alertId == target.linkedIncidentId) {
+                        tile.copy(state = ProcessState.OK, delayMillis = 0L, alertId = null)
+                    } else {
+                        tile
+                    }
+                }
+                map + (target.environment to snap.withProcesses(processes).copy(
                     pendingApprovalsCount = (snap.pendingApprovalsCount - 1).coerceAtLeast(0),
-                    recentActivity = listOf(
-                        ActivityEvent(
-                            id = "act-evt-${System.currentTimeMillis()}",
-                            timeLabel = verifyTime,
-                            epistemicType = EpistemicType.VERIFIED,
-                            message = "${target.title} vérifiée avec succès",
-                            deepLink = "kex://action/${target.id}?env=${target.environment.code}"
-                        )
-                    ) + snap.recentActivity
+                    nextDecisionTitle = null,
+                    alerts = snap.alerts.filterNot { it.incidentId == target.linkedIncidentId }
                 ))
             }
 
@@ -595,6 +557,9 @@ class MockKexBackendEngine @Inject constructor(
         SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date())
 
     companion object {
+        private const val SECOND_MS = 1_000L
+        private const val MINUTE_MS = 60 * SECOND_MS
+
         private fun buildLargeMcpJson(): String {
             val base = StringBuilder("{\n  \"tool\": \"kafka_broker_logs\",\n  \"broker\": \"broker-eu-west-3\",\n  \"partition\": 3,\n  \"lag_messages\": 12418902,\n  \"entries\": [\n")
             repeat(180) { i ->
@@ -606,108 +571,75 @@ class MockKexBackendEngine @Inject constructor(
             return base.toString()
         }
 
+        private fun OverviewSnapshot.withProcesses(processes: List<ProcessTile>): OverviewSnapshot {
+            fun count(state: ProcessState) = processes.count { it.state == state }
+            val counts = ProcessCounts(
+                error = count(ProcessState.ERROR),
+                warning = count(ProcessState.WARNING),
+                unknown = count(ProcessState.UNKNOWN),
+                ok = count(ProcessState.OK)
+            )
+            return copy(
+                processes = processes.sortedWith(compareBy({ it.state }, { it.name })),
+                processCounts = counts,
+                healthStatus = when {
+                    counts.error > 0 -> HealthStatus.CRITICAL
+                    counts.warning + counts.unknown > 0 -> HealthStatus.DEGRADED
+                    else -> HealthStatus.HEALTHY
+                }
+            )
+        }
+
+        private fun nominal(vararg names: String): List<ProcessTile> =
+            names.map { ProcessTile(id = it, name = it, state = ProcessState.OK, delayMillis = 0L) }
+
         private fun seedOverviews(): Map<KexEnvironment, OverviewSnapshot> {
             val now = System.currentTimeMillis()
+            val incidents = seedIncidents().filter { it.status != IncidentStatus.RESOLVED }
+            fun alertsOf(environment: KexEnvironment) = incidents.filter { it.environment == environment }.map {
+                AlertWindow(
+                    incidentId = it.id,
+                    severity = it.severity,
+                    title = it.title,
+                    processName = it.application,
+                    occurrences = it.occurrences,
+                    firstSeenEpochMs = it.firstSeenEpochMs,
+                    lastSeenEpochMs = it.lastSeenEpochMs,
+                    needsDecision = it.linkedActionId != null
+                )
+            }
             val prod = OverviewSnapshot(
                 environment = KexEnvironment.PROD_EU_WEST,
-                healthScore = 86,
-                healthStatus = HealthStatus.DEGRADED,
-                healthyApps = 24,
-                totalApps = 25,
-                activeAgents = 4,
-                totalAgents = 4,
-                openIncidents = 4,
+                healthStatus = HealthStatus.INDETERMINATE,
                 pendingApprovalsCount = 1,
-                currentAgentFocus = AgentFocus(
-                    agentId = "kex-core-01",
-                    agentName = "Kex-Core",
-                    state = AgentState.INVESTIGATING,
-                    title = "Kafka Lag Investigation",
-                    objective = "Identifier la cause du lag Kafka sur le flux payments-v2.",
-                    latestConclusion = "Saturation consumer group-3 liée à un lock PostgreSQL",
-                    nextStep = "Isolation partition 3 & validation bascule Broker #3",
-                    progressPercent = 72,
-                    investigationId = "INV-1042"
-                ),
-                priorityAlert = PriorityAlert(
-                    incidentId = "INC-204",
-                    severity = IncidentSeverity.P1,
-                    title = "ALERTE PRIORITAIRE",
-                    subtitle = "Kafka lag spike on payments-v2 (12.4M lag)"
-                ),
-                kafkaLagSeries = MetricSeries(
-                    id = "kafka_lag",
-                    label = "Kafka lag",
-                    unit = "M",
-                    currentValueLabel = "12.4M",
-                    points = listOf(4.2f, 5.1f, 6.8f, 9.4f, 8.2f, 11.1f, 12.4f, 11.9f),
-                    chartKind = MetricChartKind.BARS,
-                    accentKind = MetricAccentKind.CYAN
-                ),
-                cpuSeries = MetricSeries(
-                    id = "cpu",
-                    label = "CPU",
-                    unit = "%",
-                    currentValueLabel = "64%",
-                    points = listOf(41f, 44f, 52f, 49f, 58f, 61f, 64f),
-                    chartKind = MetricChartKind.LINE,
-                    accentKind = MetricAccentKind.EMERALD
-                ),
-                dlqSeries = MetricSeries(
-                    id = "dlq",
-                    label = "DLQ",
-                    unit = "k",
-                    currentValueLabel = "3.2k",
-                    points = listOf(0.8f, 1.1f, 0.9f, 2.4f, 1.7f, 2.9f, 3.2f),
-                    chartKind = MetricChartKind.BARS,
-                    accentKind = MetricAccentKind.CRIMSON
-                ),
-                recentActivity = listOf(
-                    ActivityEvent("ev-1", "08:42", EpistemicType.VERIFIED, "Purge DLQ notif-retry réussie (lag 0)", "kex://action/ACT-892?env=PROD-EU-WEST"),
-                    ActivityEvent("ev-2", "08:36", EpistemicType.DIAGNOSTIC, "Lock exclusif identifié sur payments-db-01", "kex://incident/INC-204?env=PROD-EU-WEST"),
-                    ActivityEvent("ev-3", "08:20", EpistemicType.OBSERVATION, "Déploiement core-api v4.2 détecté", null)
-                ),
                 agents = listOf(
-                    AgentSummary("kex-core-01", "Kex-Core", "Kafka & Payments", AgentState.INVESTIGATING, "KafkaDiagnosisSkill", 6, now),
-                    AgentSummary("kex-db-02", "Kex-DB", "PostgreSQL Guard", AgentState.ACTIVE, "LockWatcherSkill", 4, now),
-                    AgentSummary("kex-net-03", "Kex-Edge", "API Gateway", AgentState.ACTIVE, "LatencyProbeSkill", 5, now),
-                    AgentSummary("kex-sec-04", "Kex-Audit", "Governance & RBAC", AgentState.ACTIVE, "AuditVerifierSkill", 3, now)
+                    AgentSummary("kex-core-01", "Kex-Core", "Kafka", AgentState.INVESTIGATING, "KafkaDiagnosisSkill", 6, now),
+                    AgentSummary("kex-db-02", "Kex-DB", "PostgreSQL", AgentState.ACTIVE, "LockWatcherSkill", 4, now)
                 ),
                 serverTimestampEpochMs = now,
-                fetchedAtEpochMs = now
+                fetchedAtEpochMs = now,
+                alerts = alertsOf(KexEnvironment.PROD_EU_WEST),
+                nextDecisionTitle = "Bascule Broker #3 & Scaling des consommateurs"
+            ).withProcesses(
+                listOf(
+                    ProcessTile("payments-v2", "payments-v2", ProcessState.ERROR, 14 * MINUTE_MS, "INC-204"),
+                    ProcessTile("billing-worker", "billing-worker", ProcessState.WARNING, 6 * MINUTE_MS, "INC-205"),
+                    ProcessTile("auth-gateway", "auth-gateway", ProcessState.WARNING, 2 * MINUTE_MS, "INC-206"),
+                    ProcessTile("webhook-dispatcher", "webhook-dispatcher", ProcessState.WARNING, 1 * MINUTE_MS, "INC-207"),
+                    ProcessTile("reporting-db", "reporting-db", ProcessState.UNKNOWN, null)
+                ) + nominal("catalog", "checkout", "edge-proxy", "notification-svc", "orders", "search", "stock-sync")
             )
-
             val recette = prod.copy(
                 environment = KexEnvironment.RECETTE,
-                healthScore = 94,
-                healthStatus = HealthStatus.HEALTHY,
-                healthyApps = 18,
-                totalApps = 18,
-                openIncidents = 1,
                 pendingApprovalsCount = 0,
-                priorityAlert = null,
-                currentAgentFocus = prod.currentAgentFocus.copy(
-                    state = AgentState.ACTIVE,
-                    title = "Veille continue Recette",
-                    progressPercent = 100
-                )
+                nextDecisionTitle = null,
+                alerts = alertsOf(KexEnvironment.RECETTE)
+            ).withProcesses(
+                listOf(ProcessTile("payments-sandbox", "payments-sandbox", ProcessState.WARNING, 3 * MINUTE_MS, "INC-301")) +
+                    nominal("catalog", "checkout", "orders", "search")
             )
-
-            val dev = prod.copy(
-                environment = KexEnvironment.DEV,
-                healthScore = 98,
-                healthStatus = HealthStatus.HEALTHY,
-                healthyApps = 12,
-                totalApps = 12,
-                openIncidents = 0,
-                pendingApprovalsCount = 0,
-                priorityAlert = null,
-                currentAgentFocus = prod.currentAgentFocus.copy(
-                    state = AgentState.ACTIVE,
-                    title = "Veille nominale Dev",
-                    progressPercent = 100
-                )
-            )
+            val dev = recette.copy(environment = KexEnvironment.DEV, alerts = emptyList())
+                .withProcesses(nominal("catalog", "checkout", "orders"))
 
             return mapOf(
                 KexEnvironment.PROD_EU_WEST to prod,
@@ -720,41 +652,19 @@ class MockKexBackendEngine @Inject constructor(
             val now = System.currentTimeMillis()
             val inc204 = Incident(
                 id = "INC-204",
-                numericCode = "INCIDENT #204",
+                numericCode = "#204",
                 environment = KexEnvironment.PROD_EU_WEST,
-                title = "Kafka lag spike on payments-v2",
+                title = "Pic de lag Kafka sur payments-v2",
                 application = "payments-v2",
                 component = "Partition 3 · payments-db-01",
                 severity = IncidentSeverity.P1,
                 status = IncidentStatus.INVESTIGATING,
                 detectedAgoLabel = "Détecté il y a 14m",
-                durationLabel = "Durée: 11m",
+                durationLabel = "14 min",
                 businessImpact = "12.4M messages en attente (Risque DLQ) · 18% des paiements ralentis",
                 assignedAgent = "Kex-Core · Diagnostic prêt",
                 diagnosticSummary = "Partition 3 bloquée suite à un verrou exclusif long sur payments-db-01 empêchant le commit d'offset du consumer group.",
                 diagnosticConfidence = 94,
-                impactSeries = MetricSeries(
-                    id = "inc204_lag",
-                    label = "Lag payments-v2",
-                    unit = "M",
-                    currentValueLabel = "12.4M msg",
-                    points = listOf(1.2f, 2.8f, 5.4f, 8.9f, 11.2f, 12.4f),
-                    chartKind = MetricChartKind.LINE,
-                    accentKind = MetricAccentKind.CRIMSON
-                ),
-                topology = TopologyGraph(
-                    nodes = listOf(
-                        TopologyNode("n1", "Kafka P3", "12.4M lag", TopologyNodeState.WARNING, "3", 0.18f, 0.72f),
-                        TopologyNode("n2", "Consumer #3", "Rebalance stalled", TopologyNodeState.WARNING, "CG-3", 0.45f, 0.54f),
-                        TopologyNode("n3", "payments-api", "Nominal 99.8%", TopologyNodeState.HEALTHY, "OK", 0.78f, 0.28f),
-                        TopologyNode("n4", "payments-db-01", "Lock exclusif PID 44812", TopologyNodeState.CRITICAL, "LOCK", 0.78f, 0.76f)
-                    ),
-                    edges = listOf(
-                        TopologyEdge("n1", "n2", TopologyNodeState.WARNING),
-                        TopologyEdge("n2", "n3", TopologyNodeState.HEALTHY),
-                        TopologyEdge("n2", "n4", TopologyNodeState.CRITICAL)
-                    )
-                ),
                 evidences = listOf(
                     EvidenceItem(
                         id = "ev-broker",
@@ -794,80 +704,102 @@ class MockKexBackendEngine @Inject constructor(
                 linkedInvestigationId = "INV-1042",
                 linkedActionId = "ACT-901",
                 serverTimestampEpochMs = now,
-                fetchedAtEpochMs = now
+                fetchedAtEpochMs = now,
+                firstSeenEpochMs = now - 14 * MINUTE_MS,
+                lastSeenEpochMs = now,
+                occurrences = 5
             )
 
             val inc205 = inc204.copy(
                 id = "INC-205",
-                numericCode = "INCIDENT #205",
+                numericCode = "#205",
                 title = "Latence élevée sur billing-worker",
                 application = "billing-worker",
                 component = "Pool HTTP",
                 severity = IncidentSeverity.P2,
                 status = IncidentStatus.OPEN,
                 detectedAgoLabel = "Détecté il y a 28m",
-                durationLabel = "Durée: 28m",
+                durationLabel = "6 h 18",
                 businessImpact = "Délai d'émission des factures PDF passé de 2s à 9s",
                 assignedAgent = "Kex-Edge · En veille",
                 linkedInvestigationId = "INV-1041",
-                linkedActionId = null
+                linkedActionId = null,
+                diagnosticConfidence = 61,
+                firstSeenEpochMs = now - 380 * MINUTE_MS,
+                lastSeenEpochMs = now - 2 * MINUTE_MS,
+                occurrences = 41
             )
 
             val inc206 = inc204.copy(
                 id = "INC-206",
-                numericCode = "INCIDENT #206",
+                numericCode = "#206",
                 title = "Saturation cache Redis sessions",
                 application = "auth-gateway",
                 component = "redis-eu-02",
                 severity = IncidentSeverity.P2,
                 status = IncidentStatus.OPEN,
                 detectedAgoLabel = "Détecté il y a 42m",
-                durationLabel = "Durée: 42m",
+                durationLabel = "1 h 27",
                 businessImpact = "Taux d'éviction LRU à 14% (aucune coupure utilisateur)",
                 assignedAgent = "Kex-DB · Observation",
                 linkedInvestigationId = null,
-                linkedActionId = null
+                linkedActionId = null,
+                diagnosticConfidence = null,
+                evidences = emptyList(),
+                timeline = emptyList(),
+                firstSeenEpochMs = now - 95 * MINUTE_MS,
+                lastSeenEpochMs = now - 8 * MINUTE_MS,
+                occurrences = 12
             )
 
             val inc207 = inc204.copy(
                 id = "INC-207",
-                numericCode = "INCIDENT #207",
+                numericCode = "#207",
                 title = "Pic de retry webhook partenaires",
                 application = "webhook-dispatcher",
                 component = "partner-egress",
                 severity = IncidentSeverity.P2,
                 status = IncidentStatus.MITIGATED,
                 detectedAgoLabel = "Détecté il y a 1h",
-                durationLabel = "Durée: 18m",
+                durationLabel = "4 h 20",
                 businessImpact = "Backoff exponentiel actif ; file résorbée à 92%",
                 assignedAgent = "Kex-Edge · Atténué",
                 linkedInvestigationId = null,
-                linkedActionId = null
+                linkedActionId = null,
+                firstSeenEpochMs = now - 900 * MINUTE_MS,
+                lastSeenEpochMs = now - 640 * MINUTE_MS,
+                occurrences = 23
             )
 
             val inc200 = inc204.copy(
                 id = "INC-200",
-                numericCode = "INCIDENT #200",
+                numericCode = "#200",
                 title = "Engorgement DLQ notif-retry",
                 application = "notification-svc",
                 component = "notif-retry",
                 severity = IncidentSeverity.P3,
                 status = IncidentStatus.RESOLVED,
                 detectedAgoLabel = "Résolu il y a 25m",
-                durationLabel = "Durée: 9m",
+                durationLabel = "1 h 30",
                 businessImpact = "Retard temporaire des emails de confirmation (résolu via ACT-892)",
                 assignedAgent = "Kex-Core · Vérifié",
                 linkedInvestigationId = "INV-1039",
-                linkedActionId = "ACT-892"
+                linkedActionId = "ACT-892",
+                firstSeenEpochMs = now - 1300 * MINUTE_MS,
+                lastSeenEpochMs = now - 1210 * MINUTE_MS,
+                occurrences = 7
             )
 
             val incRecette = inc205.copy(
                 id = "INC-301",
-                numericCode = "INCIDENT #301",
+                numericCode = "#301",
                 environment = KexEnvironment.RECETTE,
                 title = "Timeout sandbox PSP Recette",
                 application = "payments-sandbox",
-                businessImpact = "Tests de charge recette ralentis (+400ms)"
+                businessImpact = "Tests de charge recette ralentis (+400ms)",
+                firstSeenEpochMs = now - 210 * MINUTE_MS,
+                lastSeenEpochMs = now - 15 * MINUTE_MS,
+                occurrences = 9
             )
 
             return listOf(inc204, inc205, inc206, inc207, inc200, incRecette)
@@ -879,9 +811,8 @@ class MockKexBackendEngine @Inject constructor(
                 AgentMessage(
                     id = "msg-hero-1",
                     isFromUser = false,
-                    senderLabel = "Rich structured response",
+                    senderLabel = "Kex-Core",
                     timestampLabel = "08:42",
-                    showHeroAiCube = true,
                     liveStatusLabel = "Diagnostic en cours",
                     text = "J'analyse l'incident Kafka lag sur payments-v2.",
                     bulletFindings = listOf(
@@ -906,13 +837,39 @@ class MockKexBackendEngine @Inject constructor(
             )
         }
 
+        private fun seedSteps(start: Long): List<InvestigationStep> = listOf(
+            InvestigationStep(
+                "s1", 1, "Collecte métriques Kafka", InvestigationStepState.DONE, "1.2s", 100,
+                "kafka-explorer", "Lag de 12.4M isolé sur Partition 3.",
+                """{"partition":3,"lag":12418902}""", start + 60 * SECOND_MS, true
+            ),
+            InvestigationStep(
+                "s2", 2, "Analyse lag consommateur", InvestigationStepState.DONE, "0.8s", 100,
+                "prometheus-prod", "Consumer group-3 bloqué en boucle de rebalance.",
+                """{"consumer_group":"payments-v2-cg","state":"PreparingRebalance"}""", start + 115 * SECOND_MS, true
+            ),
+            InvestigationStep(
+                "s3", 3, "Requêtes MCP Base de données", InvestigationStepState.DONE, "2.4s", 100,
+                "postgres-mcp", "Lock exclusif PID 44812 identifié sur payments-db-01.",
+                """{"pid":44812,"lock":"AccessExclusiveLock","table":"settlements"}""", start + 200 * SECOND_MS, true
+            ),
+            InvestigationStep(
+                "s4", 4, "Isolation partition bloquée", InvestigationStepState.RUNNING, null, 78,
+                "kafka-explorer", "Validation du plan de bascule sur Broker #3 sans perte.",
+                """{"target_broker":3,"dry_run":"in_progress"}""", start + 330 * SECOND_MS
+            )
+        )
+
         private fun seedInvestigations(): List<Investigation> {
             val now = System.currentTimeMillis()
+            val start = now - 8 * MINUTE_MS
+            fun phase(state: String, label: String, from: Long, to: Long?, kind: InvestigationPhaseKind = InvestigationPhaseKind.WORK) =
+                InvestigationPhase(state, label, kind, start + from * SECOND_MS, to?.let { start + it * SECOND_MS })
             val inv1042 = Investigation(
                 id = "INV-1042",
                 numericCode = "#1042",
                 environment = KexEnvironment.PROD_EU_WEST,
-                title = "Investigation #1042 — Kafka Lag",
+                title = "Kafka Lag",
                 objective = "Identifier la cause racine du lag Kafka sur payments-v2 et préparer une remédiation réversible.",
                 application = "payments-v2",
                 skillName = "KafkaDiagnosisSkill",
@@ -921,48 +878,70 @@ class MockKexBackendEngine @Inject constructor(
                 durationLabel = "8m 12s",
                 progressPercent = 78,
                 mcpTools = listOf("kafka-explorer", "prometheus-prod", "postgres-mcp"),
-                steps = listOf(
-                    InvestigationStep("s1", 1, "Collecte métriques Kafka", InvestigationStepState.DONE, "1.2s", 100, "kafka-explorer", "Lag de 12.4M isolé sur Partition 3.", """{"partition":3,"lag":12418902}"""),
-                    InvestigationStep("s2", 2, "Analyse lag consommateur", InvestigationStepState.DONE, "0.8s", 100, "prometheus-prod", "Consumer group-3 bloqué en boucle de rebalance.", """{"consumer_group":"payments-v2-cg","state":"PreparingRebalance"}"""),
-                    InvestigationStep("s3", 3, "Requêtes MCP Base de données", InvestigationStepState.DONE, "2.4s", 100, "postgres-mcp", "Lock exclusif PID 44812 identifié sur payments-db-01.", """{"pid":44812,"lock":"AccessExclusiveLock","table":"settlements"}"""),
-                    InvestigationStep("s4", 4, "Isolation partition bloquée", InvestigationStepState.RUNNING, null, 78, "kafka-explorer", "Validation du plan de bascule sur Broker #3 sans perte.", """{"target_broker":3,"dry_run":"in_progress","progress":78}"""),
-                    InvestigationStep("s5", 5, "Formulation action corrective", InvestigationStepState.PENDING, null, null, "harness-planner", "En attente de la fin de l'isolation.", """{"status":"pending"}""")
-                ),
+                steps = seedSteps(start),
                 conclusion = null,
                 linkedIncidentId = "INC-204",
                 linkedActionId = "ACT-901",
                 serverTimestampEpochMs = now,
-                fetchedAtEpochMs = now
+                fetchedAtEpochMs = now,
+                phases = listOf(
+                    phase("INGESTED", "Reçue", 0, 8),
+                    phase("TRIAGED", "Triée", 8, 20),
+                    phase("HYPOTHESIZING", "Hypothèses", 20, 55),
+                    phase("INVESTIGATING", "Investigation", 55, 210),
+                    phase("EVALUATING", "Évaluation", 210, 250),
+                    phase("INVESTIGATING", "Investigation", 250, 400),
+                    phase("EVALUATING", "Évaluation", 400, null)
+                ),
+                hypotheses = listOf(
+                    InvestigationHypothesis(
+                        "h1", "Verrou PostgreSQL sur payments-db-01 bloquant la partition 3",
+                        HypothesisStatus.SUPPORTED, 78
+                    ),
+                    InvestigationHypothesis("h2", "Déploiement récent du consommateur", HypothesisStatus.INCONCLUSIVE, null),
+                    InvestigationHypothesis("h3", "Saturation CPU des brokers", HypothesisStatus.REFUTED, 12)
+                ),
+                toolCallCount = 4
             )
 
             val inv1041 = inv1042.copy(
                 id = "INV-1041",
                 numericCode = "#1041",
-                title = "Investigation #1041 — Validation bascule",
+                title = "Validation bascule",
                 objective = "Attente d'approbation humaine pour la bascule Broker #3.",
                 status = InvestigationStatus.WAITING_APPROVAL,
                 durationLabel = "6m 04s",
                 progressPercent = 90,
-                conclusion = "Action ACT-901 prête pour validation SRE Admin."
+                conclusion = "Action ACT-901 prête pour validation SRE Admin.",
+                phases = inv1042.phases.dropLast(1) + listOf(
+                    phase("DIAGNOSED", "Diagnostiquée", 400, 420),
+                    phase("AWAITING_APPROVAL", "Attente d'accord", 420, null, InvestigationPhaseKind.WAITING_HUMAN)
+                )
             )
 
             val inv1040 = inv1042.copy(
                 id = "INV-1040",
                 numericCode = "#1040",
-                title = "Investigation #1040 — Latence Redis",
+                title = "Latence Redis",
                 objective = "Vérifier l'éviction mémoire sur redis-eu-02.",
                 application = "auth-gateway",
                 skillName = "CacheHealthSkill",
                 status = InvestigationStatus.QUEUED,
                 durationLabel = "En file",
                 progressPercent = null,
-                conclusion = null
+                conclusion = null,
+                steps = emptyList(),
+                linkedIncidentId = "INC-206",
+                linkedActionId = null,
+                phases = listOf(phase("TRIAGED", "Triée", 0, null)),
+                hypotheses = emptyList(),
+                toolCallCount = 0
             )
 
             val inv1039 = inv1042.copy(
                 id = "INV-1039",
                 numericCode = "#1039",
-                title = "Investigation #1039 — Purge DLQ notif-retry",
+                title = "Purge DLQ notif-retry",
                 objective = "Analyser les messages bloqués en DLQ et valider la purge.",
                 application = "notification-svc",
                 skillName = "DlqRecoverySkill",
@@ -970,13 +949,16 @@ class MockKexBackendEngine @Inject constructor(
                 durationLabel = "4m 18s",
                 progressPercent = 100,
                 steps = inv1042.steps.map { it.copy(state = InvestigationStepState.DONE, durationLabel = "1.1s", progressPercent = 100) },
-                conclusion = "DLQ purgée après replay sécurisé ; 0 message perdu."
+                conclusion = "DLQ purgée après replay sécurisé ; 0 message perdu.",
+                linkedIncidentId = "INC-200",
+                linkedActionId = "ACT-892",
+                phases = inv1042.phases.dropLast(1) + phase("CLOSED", "Close", 400, 400, InvestigationPhaseKind.CLOSED)
             )
 
             val inv1038 = inv1042.copy(
                 id = "INV-1038",
                 numericCode = "#1038",
-                title = "Investigation #1038 — Audit Read-Replica",
+                title = "Audit Read-Replica",
                 objective = "Diagnostic du refus IAM sur aws-rds Read-Replica.",
                 application = "reporting-db",
                 skillName = "RdsFailoverSkill",
@@ -985,32 +967,39 @@ class MockKexBackendEngine @Inject constructor(
                 progressPercent = 40,
                 steps = inv1042.steps.mapIndexed { i, step ->
                     when (i) {
-                        0 -> step.copy(state = InvestigationStepState.DONE)
+                        0 -> step
                         1 -> step.copy(state = InvestigationStepState.FAILED, summary = "Timeout serveur MCP aws-rds (HTTP 504)")
-                        else -> step.copy(state = InvestigationStepState.PENDING)
+                        else -> null
                     }
-                },
-                conclusion = "Échec d'accès au serveur MCP aws-rds. Vous pouvez relancer l'investigation."
+                }.filterNotNull(),
+                conclusion = "Échec d'accès au serveur MCP aws-rds.",
+                linkedActionId = null,
+                phases = inv1042.phases.take(4) + phase("ESCALATED", "Escaladée", 210, 210, InvestigationPhaseKind.FAILED),
+                hypotheses = emptyList(),
+                toolCallCount = 2
             )
 
             val inv1037 = inv1042.copy(
                 id = "INV-1037",
                 numericCode = "#1037",
-                title = "Investigation #1037 — Fenêtre maintenance",
+                title = "Fenêtre maintenance",
                 objective = "Analyse trafic ingress interrompue par l'opérateur.",
                 application = "edge-proxy",
                 skillName = "IngressProbeSkill",
                 status = InvestigationStatus.INTERRUPTED,
                 durationLabel = "2m 05s",
                 progressPercent = 55,
-                conclusion = "Interrompue manuellement par @vous."
+                conclusion = "Interrompue manuellement par @vous.",
+                linkedActionId = null,
+                phases = inv1042.phases.take(3) + phase("CANCELLED", "Annulée", 55, 55, InvestigationPhaseKind.FAILED),
+                hypotheses = emptyList()
             )
 
             val invRecette = inv1039.copy(
                 id = "INV-2010",
                 numericCode = "#2010",
                 environment = KexEnvironment.RECETTE,
-                title = "Investigation #2010 — Sandbox Recette"
+                title = "Sandbox Recette"
             )
 
             return listOf(inv1042, inv1041, inv1040, inv1039, inv1038, inv1037, invRecette)
@@ -1032,10 +1021,12 @@ class MockKexBackendEngine @Inject constructor(
                 risk = ActionRisk.MODERATE,
                 riskSubtitle = "(Bascule 15s latency)",
                 requiredRole = "SRE Admin",
-                expiresInSeconds = 435,
                 lifecycle = ActionLifecycleSteps(proposedAt = "08:40"),
                 serverTimestampEpochMs = now,
-                fetchedAtEpochMs = now
+                fetchedAtEpochMs = now,
+                riskLevel = 2,
+                proposedAtEpochMs = now - 8 * MINUTE_MS,
+                expiresAtEpochMs = now + 22 * MINUTE_MS
             )
 
             val act892 = ActionProposal(
@@ -1052,7 +1043,6 @@ class MockKexBackendEngine @Inject constructor(
                 risk = ActionRisk.LOW,
                 riskSubtitle = "(Opération sans impact)",
                 requiredRole = "SRE Operator",
-                expiresInSeconds = 0,
                 lifecycle = ActionLifecycleSteps(
                     proposedAt = "08:18",
                     approvedAt = "08:20",
@@ -1061,9 +1051,10 @@ class MockKexBackendEngine @Inject constructor(
                     actorName = "@vous",
                     idempotencyKey = "kex-892-done"
                 ),
-                postVerificationSummary = "Lag retombé à 0 msg à 08:24 · Validé par @vous",
-                serverTimestampEpochMs = now,
-                fetchedAtEpochMs = now
+                postVerificationSummary = "Lag retombé à 0 message",
+                serverTimestampEpochMs = now - 206 * MINUTE_MS,
+                fetchedAtEpochMs = now,
+                riskLevel = 1
             )
 
             val act891 = ActionProposal(
@@ -1080,7 +1071,6 @@ class MockKexBackendEngine @Inject constructor(
                 risk = ActionRisk.HIGH,
                 riskSubtitle = "(Changement routage DB)",
                 requiredRole = "SRE Admin",
-                expiresInSeconds = 0,
                 lifecycle = ActionLifecycleSteps(
                     proposedAt = "07:55",
                     approvedAt = "07:57",
@@ -1091,8 +1081,9 @@ class MockKexBackendEngine @Inject constructor(
                     actorName = "@vous",
                     idempotencyKey = "kex-891-fail"
                 ),
-                serverTimestampEpochMs = now,
-                fetchedAtEpochMs = now
+                serverTimestampEpochMs = now - 1050 * MINUTE_MS,
+                fetchedAtEpochMs = now,
+                riskLevel = 3
             )
 
             return listOf(act901, act892, act891)
@@ -1126,7 +1117,7 @@ class MockKexBackendEngine @Inject constructor(
         private fun seedNotifications(): List<NotificationEntry> = listOf(
             NotificationEntry(
                 id = "notif-1",
-                title = "P1 · Kafka lag spike on payments-v2",
+                title = "P1 · Pic de lag Kafka sur payments-v2",
                 body = "12.4M messages en attente sur Partition 3. Diagnostic prêt.",
                 severity = IncidentSeverity.P1,
                 environment = KexEnvironment.PROD_EU_WEST,

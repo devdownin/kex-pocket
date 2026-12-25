@@ -3,30 +3,31 @@ package com.kex.pocket.core.network
 import com.kex.pocket.core.model.ActionLifecycleSteps
 import com.kex.pocket.core.model.ActionProposal
 import com.kex.pocket.core.model.ActionRisk
-import com.kex.pocket.core.model.ActivityEvent
-import com.kex.pocket.core.model.AgentFocus
 import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.AgentSummary
+import com.kex.pocket.core.model.AlertWindow
 import com.kex.pocket.core.model.AuditEntry
 import com.kex.pocket.core.model.EpistemicType
 import com.kex.pocket.core.model.EvidenceItem
 import com.kex.pocket.core.model.EvidenceStatus
 import com.kex.pocket.core.model.HealthStatus
+import com.kex.pocket.core.model.HypothesisStatus
 import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.IncidentSeverity
 import com.kex.pocket.core.model.IncidentStatus
 import com.kex.pocket.core.model.Investigation
+import com.kex.pocket.core.model.InvestigationHypothesis
+import com.kex.pocket.core.model.InvestigationPhase
+import com.kex.pocket.core.model.InvestigationPhaseKind
 import com.kex.pocket.core.model.InvestigationStatus
 import com.kex.pocket.core.model.InvestigationStep
 import com.kex.pocket.core.model.InvestigationStepState
 import com.kex.pocket.core.model.KexEnvironment
-import com.kex.pocket.core.model.MetricAccentKind
-import com.kex.pocket.core.model.MetricChartKind
-import com.kex.pocket.core.model.MetricSeries
 import com.kex.pocket.core.model.OverviewSnapshot
-import com.kex.pocket.core.model.PriorityAlert
+import com.kex.pocket.core.model.ProcessCounts
+import com.kex.pocket.core.model.ProcessState
+import com.kex.pocket.core.model.ProcessTile
 import com.kex.pocket.core.model.TimelineEntry
-import com.kex.pocket.core.model.TopologyGraph
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -39,9 +40,8 @@ import kotlin.math.roundToInt
 /**
  * Traduit les DTO de Kex-anHarness vers les modèles d'écran de l'app.
  *
- * Règle : ce que le serveur ne fournit pas reste vide ou « — », jamais inventé. Pas de série
- * Kafka/CPU/DLQ dans la vue d'ensemble, pas de topologie d'incident : les graphes affichent
- * « Données insuffisantes ». Un état illisible devient indéterminé, pas sain.
+ * Règle : ce que le serveur ne fournit pas reste nul, vide ou « — », jamais inventé ni ramené à
+ * zéro. Un état illisible devient indéterminé, pas sain.
  */
 object KexAgentMapper {
 
@@ -71,11 +71,11 @@ object KexAgentMapper {
         }
     }
 
-    /** Part des processus mesurés qui sont OK ; sans processus mesuré, l'anneau affiche « -- ». */
-    fun healthScore(dto: SupervisionOverviewDto): Int {
-        val measured = dto.processesMonitored - dto.processesUnknown
-        if (measured <= 0) return 0
-        return (dto.processesOk * 100.0 / measured).roundToInt().coerceIn(0, 100)
+    fun processState(state: String?): ProcessState = when (state) {
+        "OK" -> ProcessState.OK
+        "WARNING" -> ProcessState.WARNING
+        "ERROR" -> ProcessState.ERROR
+        else -> ProcessState.UNKNOWN
     }
 
     fun toOverview(dto: SupervisionOverviewDto, environment: KexEnvironment, nowEpochMs: Long): OverviewSnapshot {
@@ -83,20 +83,8 @@ object KexAgentMapper {
         val lastCycleMs = epochMs(dto.agent.lastCycleAt)
         return OverviewSnapshot(
             environment = environment,
-            healthScore = healthScore(dto),
             healthStatus = healthStatus(dto),
-            healthyApps = dto.processesOk,
-            totalApps = dto.processesMonitored,
-            activeAgents = if (state == AgentState.ACTIVE || state == AgentState.INVESTIGATING) 1 else 0,
-            totalAgents = 1,
-            openIncidents = dto.alerts.size,
             pendingApprovalsCount = dto.pendingApprovals,
-            currentAgentFocus = agentFocus(dto, state, lastCycleMs),
-            priorityAlert = priorityAlert(dto.alerts),
-            kafkaLagSeries = unavailableSeries("kafka-lag", "Lag Kafka"),
-            cpuSeries = unavailableSeries("cpu", "CPU"),
-            dlqSeries = unavailableSeries("dlq", "DLQ"),
-            recentActivity = activity(dto),
             agents = listOf(
                 AgentSummary(
                     id = SUPERVISOR_AGENT_ID,
@@ -105,73 +93,51 @@ object KexAgentMapper {
                     state = state,
                     activeSkill = dto.agent.mode,
                     mcpToolsCount = 0,
-                    lastHeartbeatEpochMs = lastCycleMs ?: 0L
+                    lastHeartbeatEpochMs = lastCycleMs ?: 0L,
+                    stateReason = dto.agent.stateReason?.takeIf { it.isNotBlank() }
                 )
             ),
             serverTimestampEpochMs = lastCycleMs ?: nowEpochMs,
-            fetchedAtEpochMs = nowEpochMs
+            fetchedAtEpochMs = nowEpochMs,
+            processCounts = ProcessCounts(
+                error = dto.processesError,
+                warning = dto.processesWarning,
+                unknown = dto.processesUnknown,
+                ok = dto.processesOk
+            ),
+            processes = processTiles(dto),
+            alerts = dto.alerts.map(::alertWindow).sortedWith(ALERT_ORDER),
+            nextDecisionTitle = dto.pending.firstOrNull()?.let { it.action ?: it.objective }
         )
     }
 
-    private fun agentFocus(dto: SupervisionOverviewDto, state: AgentState, lastCycleMs: Long?): AgentFocus {
-        val topAlert = dto.alerts.firstOrNull()
-        val nextDecision = dto.pending.firstOrNull()
-        return AgentFocus(
-            agentId = SUPERVISOR_AGENT_ID,
-            agentName = SUPERVISOR_NAME,
-            state = state,
-            title = dto.agent.stateReason?.takeIf { it.isNotBlank() } ?: "Supervision ${state.label.lowercase()}",
-            objective = dto.agent.mode?.let { "Mode $it" } ?: NOT_PROVIDED,
-            latestConclusion = topAlert?.let { it.probableCause ?: it.analysis ?: it.title }
-                ?: "Aucune alerte ouverte",
-            nextStep = nextDecision?.let { it.action ?: it.objective } ?: "Prochain cycle d'analyse",
-            // Un cycle terminé vaut 100 %, un cycle en cours 0 % : le serveur ne publie pas d'avancement.
-            progressPercent = if (dto.agent.analysing || lastCycleMs == null) 0 else 100,
-            investigationId = null
-        )
+    /** Les plus graves d'abord, puis l'ordre alphabétique : une tuile ne change pas de place sans raison. */
+    private fun processTiles(dto: SupervisionOverviewDto): List<ProcessTile> {
+        val worstAlert = dto.alerts.groupBy { it.processId }.mapValues { (_, alerts) -> alerts.minBy { severity(it.severity) } }
+        return dto.processes.map { process ->
+            ProcessTile(
+                id = process.processId,
+                name = process.name ?: process.processId,
+                state = processState(process.state),
+                delayMillis = process.delayMillis,
+                alertId = worstAlert[process.processId]?.id
+            )
+        }.sortedWith(compareBy({ it.state }, { it.name.lowercase() }))
     }
 
-    private fun priorityAlert(alerts: List<AlertDto>): PriorityAlert? =
-        alerts.firstOrNull { it.severity == "ERROR" || it.severity == "WARNING" }?.let {
-            PriorityAlert(
-                incidentId = it.id,
-                severity = severity(it.severity),
-                title = it.title ?: it.processName ?: it.id,
-                subtitle = listOfNotNull(it.processName, "${it.occurrences} occurrence(s)").joinToString(" · ")
-            )
-        }
-
-    private fun activity(dto: SupervisionOverviewDto): List<ActivityEvent> {
-        val fromAlerts = dto.alerts.take(5).map {
-            ActivityEvent(
-                id = "alert-${it.id}",
-                timeLabel = timeLabel(it.lastSeenAt),
-                epistemicType = if (it.probableCause != null) EpistemicType.DIAGNOSTIC else EpistemicType.OBSERVATION,
-                message = it.title ?: it.processName ?: it.id,
-                deepLink = "kex://incidents/${it.id}"
-            )
-        }
-        val fromDecisions = dto.pending.take(5).map {
-            ActivityEvent(
-                id = "decision-${it.id}",
-                timeLabel = timeLabel(it.decidedAt),
-                epistemicType = EpistemicType.RECOMMENDATION,
-                message = it.action ?: it.objective ?: it.id,
-                deepLink = "kex://actions/${it.id}"
-            )
-        }
-        return fromDecisions + fromAlerts
-    }
-
-    private fun unavailableSeries(id: String, label: String) = MetricSeries(
-        id = id,
-        label = label,
-        unit = "",
-        currentValueLabel = NOT_PROVIDED,
-        points = emptyList(),
-        chartKind = MetricChartKind.LINE,
-        accentKind = MetricAccentKind.CYAN
+    private fun alertWindow(alert: AlertDto) = AlertWindow(
+        incidentId = alert.id,
+        severity = severity(alert.severity),
+        title = alert.title ?: alert.processName ?: alert.id,
+        processName = alert.processName ?: alert.processId ?: NOT_PROVIDED,
+        occurrences = alert.occurrences,
+        firstSeenEpochMs = epochMs(alert.firstSeenAt),
+        lastSeenEpochMs = epochMs(alert.lastSeenAt),
+        needsDecision = alert.pendingDecisionId != null
     )
+
+    private val ALERT_ORDER: Comparator<AlertWindow> =
+        compareBy<AlertWindow> { it.severity }.thenByDescending { it.lastSeenEpochMs ?: 0L }
 
     // ── Alertes → incidents ─────────────────────────────────────────────────────────────────────
 
@@ -196,18 +162,19 @@ object KexAgentMapper {
             status = incidentStatus(alert),
             detectedAgoLabel = agoLabel(first, nowEpochMs),
             durationLabel = durationLabel(first, last ?: nowEpochMs),
-            businessImpact = "${alert.occurrences} occurrence(s) sur ${alert.processName ?: "le processus"}",
+            businessImpact = alert.analysis?.takeIf { alert.probableCause != null } ?: NOT_PROVIDED,
             assignedAgent = SUPERVISOR_NAME,
             diagnosticSummary = alert.probableCause ?: alert.analysis ?: "Aucun diagnostic publié",
             diagnosticConfidence = percent(alert.confidence),
-            impactSeries = unavailableSeries("impact-${alert.id}", "Impact"),
-            topology = TopologyGraph(nodes = emptyList(), edges = emptyList()),
             evidences = evidences(alert),
             timeline = timeline(alert),
             linkedInvestigationId = null,
             linkedActionId = alert.pendingDecisionId,
             serverTimestampEpochMs = last ?: nowEpochMs,
-            fetchedAtEpochMs = nowEpochMs
+            fetchedAtEpochMs = nowEpochMs,
+            firstSeenEpochMs = first,
+            lastSeenEpochMs = last,
+            occurrences = alert.occurrences
         )
     }
 
@@ -265,7 +232,7 @@ object KexAgentMapper {
                     timestampLabel = timeLabel(alert.lastSeenAt),
                     title = "Cause probable",
                     description = it,
-                    confidencePercent = alert.confidence?.let(::percent)
+                    confidencePercent = percent(alert.confidence)
                 )
             )
         }
@@ -291,6 +258,10 @@ object KexAgentMapper {
         else -> ActionRisk.HIGH
     }
 
+    fun riskLevel(level: String?): Int? = RISK_LEVELS.indexOf(level).takeIf { it >= 0 }
+
+    private val RISK_LEVELS = listOf("N0", "N1", "N2", "N3")
+
     fun lifecycle(decision: DecisionDto): ActionLifecycleSteps {
         val proposed = decision.decidedAt ?: ""
         val resolved = decision.resolvedAt
@@ -311,8 +282,15 @@ object KexAgentMapper {
                 failureReason = decision.result
             )
             // REJECTED, EXPIRED, BLOCKED, et tout statut inconnu : l'action n'est plus à décider.
-            else -> base.copy(rejectedAt = resolved ?: proposed, failureReason = decision.result ?: decision.status)
+            else -> base.copy(rejectedAt = resolved ?: proposed, failureReason = decision.result ?: refusalLabel(decision.status))
         }
+    }
+
+    private fun refusalLabel(status: String): String = when (status) {
+        "REJECTED" -> "Rejetée"
+        "EXPIRED" -> "Expirée sans décision"
+        "BLOCKED" -> "Bloquée par la politique"
+        else -> status
     }
 
     fun toAction(
@@ -323,7 +301,6 @@ object KexAgentMapper {
         nowEpochMs: Long
     ): ActionProposal {
         val level = decision.capability?.let { riskLevels[it] }
-        val expiresAt = epochMs(decision.expiresAt)
         return ActionProposal(
             id = decision.id,
             code = decision.capability ?: "DECISION",
@@ -340,11 +317,13 @@ object KexAgentMapper {
             risk = risk(level),
             riskSubtitle = level?.let { "Niveau $it" } ?: "Niveau non déclaré",
             requiredRole = "OPERATOR ou ADMIN",
-            expiresInSeconds = expiresAt?.let { ((it - nowEpochMs) / 1000).toInt().coerceAtLeast(0) } ?: 0,
             lifecycle = lifecycle(decision),
             postVerificationSummary = decision.result,
             serverTimestampEpochMs = epochMs(decision.resolvedAt) ?: epochMs(decision.decidedAt) ?: nowEpochMs,
-            fetchedAtEpochMs = nowEpochMs
+            fetchedAtEpochMs = nowEpochMs,
+            riskLevel = riskLevel(level),
+            proposedAtEpochMs = epochMs(decision.decidedAt),
+            expiresAtEpochMs = epochMs(decision.expiresAt)
         )
     }
 
@@ -401,7 +380,8 @@ object KexAgentMapper {
             linkedIncidentId = null,
             linkedActionId = null,
             serverTimestampEpochMs = epochMs(summary.updatedAt) ?: nowEpochMs,
-            fetchedAtEpochMs = nowEpochMs
+            fetchedAtEpochMs = nowEpochMs,
+            toolCallCount = summary.toolCalls
         )
     }
 
@@ -415,19 +395,19 @@ object KexAgentMapper {
                 title = obs.tool ?: "Appel d'outil ${idx + 1}",
                 state = when (obs.status) {
                     "SUCCESS" -> InvestigationStepState.DONE
-                    "ERROR", "REFUSED" -> InvestigationStepState.FAILED
-                    else -> InvestigationStepState.PENDING
+                    "ERROR" -> InvestigationStepState.FAILED
+                    "REFUSED" -> InvestigationStepState.REFUSED
+                    else -> InvestigationStepState.UNKNOWN
                 },
                 durationLabel = null,
                 progressPercent = null,
                 mcpTool = obs.tool ?: NOT_PROVIDED,
-                summary = listOfNotNull(obs.source, obs.stopReason, if (obs.measured) "mesuré" else null)
-                    .joinToString(" · ").ifBlank { NOT_PROVIDED },
-                rawOutput = obs.toString()
+                summary = listOfNotNull(obs.source, obs.stopReason).joinToString(" · ").ifBlank { NOT_PROVIDED },
+                rawOutput = obs.toString(),
+                executedAtEpochMs = epochMs(obs.executedAt),
+                measured = obs.measured
             )
         }
-        val conclusion = detail.diagnosis
-            ?: detail.hypotheses.maxByOrNull { it.confidenceScore ?: -1.0 }?.statement
         return Investigation(
             id = detail.id,
             numericCode = detail.id,
@@ -442,13 +422,74 @@ object KexAgentMapper {
             progressPercent = if (status == InvestigationStatus.COMPLETED) 100 else null,
             mcpTools = steps.map { it.mcpTool }.filter { it != NOT_PROVIDED }.distinct(),
             steps = steps,
-            conclusion = conclusion,
+            // Les hypothèses ont leur propre graphique : une hypothèse n'est pas une conclusion.
+            conclusion = detail.diagnosis,
             linkedIncidentId = text(detail.alert?.get("incident_id")),
             linkedActionId = null,
             serverTimestampEpochMs = epochMs(detail.updatedAt) ?: nowEpochMs,
-            fetchedAtEpochMs = nowEpochMs
+            fetchedAtEpochMs = nowEpochMs,
+            phases = phases(detail),
+            hypotheses = detail.hypotheses.mapIndexed { idx, hypothesis ->
+                InvestigationHypothesis(
+                    id = hypothesis.hypothesisId ?: "${detail.id}-hyp-$idx",
+                    statement = hypothesis.statement ?: NOT_PROVIDED,
+                    status = hypothesisStatus(hypothesis.status),
+                    confidencePercent = percent(hypothesis.confidenceScore)
+                )
+            }.sortedWith(compareBy({ it.status }, { -(it.confidencePercent ?: -1) })),
+            toolCallCount = detail.toolCalls
         )
     }
+
+    fun hypothesisStatus(status: String?): HypothesisStatus =
+        HypothesisStatus.entries.firstOrNull { it.name == status } ?: HypothesisStatus.UNKNOWN
+
+    /**
+     * Le parcours de l'enquête, un segment par passage dans un état. Une seule date illisible et le
+     * parcours reste vide : un segment manquant allongerait son voisin sans que rien ne le dise.
+     */
+    fun phases(detail: InvestigationDto): List<InvestigationPhase> {
+        val created = epochMs(detail.createdAt) ?: return emptyList()
+        val moves = detail.events.map { event -> (event.to ?: return emptyList()) to (epochMs(event.at) ?: return emptyList()) }
+        val entries = (listOf((detail.events.firstOrNull()?.from ?: "INGESTED") to created) + moves)
+            .sortedBy { it.second }
+            .fold(emptyList<Pair<String, Long>>()) { kept, entry -> if (kept.lastOrNull()?.first == entry.first) kept else kept + entry }
+        return entries.mapIndexed { idx, (state, startedAt) ->
+            InvestigationPhase(
+                state = state,
+                label = PHASE_LABELS[state] ?: state,
+                kind = phaseKind(state),
+                startedAtEpochMs = startedAt,
+                endedAtEpochMs = entries.getOrNull(idx + 1)?.second ?: startedAt.takeIf { state in TERMINAL_STATES }
+            )
+        }
+    }
+
+    private fun phaseKind(state: String): InvestigationPhaseKind = when (state) {
+        "AWAITING_APPROVAL", "CONFIRMING" -> InvestigationPhaseKind.WAITING_HUMAN
+        "VERIFICATION_FAILED", "ESCALATED", "CANCELLED" -> InvestigationPhaseKind.FAILED
+        "CLOSED" -> InvestigationPhaseKind.CLOSED
+        else -> InvestigationPhaseKind.WORK
+    }
+
+    private val TERMINAL_STATES = setOf("CLOSED", "ESCALATED", "CANCELLED")
+
+    private val PHASE_LABELS = mapOf(
+        "INGESTED" to "Reçue",
+        "TRIAGED" to "Triée",
+        "HYPOTHESIZING" to "Hypothèses",
+        "INVESTIGATING" to "Investigation",
+        "EVALUATING" to "Évaluation",
+        "DIAGNOSED" to "Diagnostiquée",
+        "AWAITING_APPROVAL" to "Attente d'accord",
+        "REMEDIATING" to "Remédiation",
+        "VERIFYING" to "Vérification",
+        "VERIFICATION_FAILED" to "Vérification échouée",
+        "CONFIRMING" to "Confirmation",
+        "CLOSED" to "Close",
+        "ESCALATED" to "Escaladée",
+        "CANCELLED" to "Annulée"
+    )
 
     // ── Utilitaires ─────────────────────────────────────────────────────────────────────────────
 
@@ -473,8 +514,9 @@ object KexAgentMapper {
         }
     }
 
-    private fun percent(confidence: Double?): Int =
-        confidence?.let { (if (it <= 1.0) it * 100 else it).roundToInt().coerceIn(0, 100) } ?: 0
+    /** Une confiance absente reste absente : 0 % serait une affirmation que personne n'a faite. */
+    private fun percent(confidence: Double?): Int? =
+        confidence?.takeIf { it.isFinite() }?.let { (if (it <= 1.0) it * 100 else it).roundToInt().coerceIn(0, 100) }
 
     private fun text(element: JsonElement?): String? =
         (element as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

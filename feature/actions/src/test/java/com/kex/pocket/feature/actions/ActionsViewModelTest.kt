@@ -129,7 +129,6 @@ class ActionsViewModelTest {
             risk = ActionRisk.MODERATE,
             riskSubtitle = "15s",
             requiredRole = "SRE Admin",
-            expiresInSeconds = 300,
             lifecycle = ActionLifecycleSteps(proposedAt = "08:40"),
             serverTimestampEpochMs = 0L,
             fetchedAtEpochMs = 0L

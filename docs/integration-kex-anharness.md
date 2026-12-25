@@ -60,8 +60,9 @@ connexion OIDC (Authorization Code + PKCE) dans l'app.
 | Enquêtes | `GET/POST investigations`, `GET investigations/{id}`, `POST investigations/{id}/run` | une étape = un appel d'outil observé |
 | Agent | A2A v1.0 | voir §4 |
 
-Ce que le serveur ne fournit pas reste vide : séries lag/CPU/DLQ, topologie d'incident, push FCM,
-flux d'événements temps réel. Les graphes affichent « Données insuffisantes ».
+Ce que le serveur ne fournit pas n'a pas d'écran : ni séries lag/CPU/DLQ, ni topologie d'incident. Un
+champ absent reste vide ou « — » : confiance, échéance, retard, niveau de risque, date d'une alerte. Le
+push FCM et le flux d'événements temps réel ne sont pas branchés.
 
 La vérification biométrique avant approbation reste un garde **local** : le serveur ne la reçoit
 pas. De même, `X-Environment`, `X-Tenant-Id` et `Idempotency-Key` sont envoyés mais ignorés par

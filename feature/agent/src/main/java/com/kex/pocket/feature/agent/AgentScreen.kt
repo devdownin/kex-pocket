@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -57,7 +55,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kex.pocket.core.designsystem.components.AgentStatusIndicator
 import com.kex.pocket.core.designsystem.components.EpistemicBlock
 import com.kex.pocket.core.designsystem.components.EvidencePanel
-import com.kex.pocket.core.designsystem.components.HolographicAiCube3D
 import com.kex.pocket.core.designsystem.components.KexGlassCard
 import com.kex.pocket.core.designsystem.theme.LocalKexColors
 import com.kex.pocket.core.model.AgentMessage
@@ -90,7 +87,7 @@ fun AgentScreen(
         KexGlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             accentColor = colors.cyan,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
@@ -109,7 +106,7 @@ fun AgentScreen(
                     AgentStatusIndicator(state = state.contextBanner.agentState)
                 }
                 Text(
-                    text = "Skill: ${state.contextBanner.activeSkill} · MCP: ${state.contextBanner.mcpTools.joinToString(", ")}",
+                    text = "Compétence : ${state.contextBanner.activeSkill} · MCP : ${state.contextBanner.mcpTools.joinToString(", ")}",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceSecondary
                 )
@@ -119,8 +116,8 @@ fun AgentScreen(
         // Structured Conversation Feed
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(state.messages, key = { it.id }) { msg ->
                 if (msg.isFromUser) {
@@ -140,7 +137,7 @@ fun AgentScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             state.quickPrompts.forEach { qp ->
@@ -155,7 +152,7 @@ fun AgentScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -188,7 +185,7 @@ fun AgentScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
                     contentDescription = "Envoyer",
-                    tint = Color(0xFF04101A)
+                    tint = colors.onAccent
                 )
             }
         }
@@ -245,8 +242,7 @@ private fun StructuredAgentCard(
 ) {
     val colors = LocalKexColors.current
     KexGlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        accentColor = if (message.showHeroAiCube) colors.cyan else null
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -263,47 +259,10 @@ private fun StructuredAgentCard(
                     color = colors.onSurfacePrimary
                 )
                 Text(
-                    text = message.timestampLabel,
+                    text = listOfNotNull(message.liveStatusLabel, message.timestampLabel).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.onSurfaceSecondary
                 )
-            }
-
-            if (message.showHeroAiCube) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.backgroundDeep.copy(alpha = 0.7f))
-                        .border(1.dp, colors.cyan.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-                        .padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    HolographicAiCube3D(
-                        size = 112.dp,
-                        accentColor = colors.cyan,
-                        secondaryColor = colors.electricBlue
-                    )
-                    message.liveStatusLabel?.let { status ->
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.emerald)
-                            )
-                            Text(
-                                text = status,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.emerald
-                            )
-                        }
-                    }
-                }
             }
 
             if (!message.text.isNullOrBlank()) {
@@ -362,7 +321,7 @@ private fun StructuredAgentCard(
 
             if (message.evidences.isNotEmpty()) {
                 Text(
-                    text = "Evidences",
+                    text = "Preuves",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.onSurfaceSecondary
                 )
@@ -414,7 +373,7 @@ private fun StructuredAgentCard(
                         .padding(12.dp)
                 ) {
                     Text(
-                        text = "Recommandation :",
+                        text = "Recommandation",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceSecondary
                     )
@@ -432,7 +391,7 @@ private fun StructuredAgentCard(
                             .heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.emerald,
-                            contentColor = Color(0xFF03150E)
+                            contentColor = colors.onAccent
                         )
                     ) {
                         Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))

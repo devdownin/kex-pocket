@@ -1,10 +1,5 @@
 package com.kex.pocket.core.designsystem.components
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,15 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,47 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kex.pocket.core.designsystem.theme.LocalKexColors
-import com.kex.pocket.core.designsystem.theme.LocalReducedMotion
 import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.ConnectionState
-import com.kex.pocket.core.model.HealthStatus
 import com.kex.pocket.core.model.IncidentSeverity
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.NotificationEntry
-
-@Composable
-fun GlobalHealthIndicator(
-    healthScore: Int,
-    healthStatus: HealthStatus,
-    healthyApps: Int,
-    totalApps: Int,
-    activeAgents: Int,
-    totalAgents: Int,
-    openIncidents: Int,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalKexColors.current
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        SystemHealthRing3D(
-            healthScore = healthScore,
-            healthStatus = healthStatus
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "$healthyApps/$totalApps Apps saines · $activeAgents/$totalAgents Agents actifs · $openIncidents Incidents",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceSecondary
-        )
-    }
-}
 
 @Composable
 fun AgentStatusIndicator(
@@ -98,7 +60,6 @@ fun AgentStatusIndicator(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKexColors.current
-    val reducedMotion = LocalReducedMotion.current
     val accent = when (state) {
         AgentState.ACTIVE -> colors.emerald
         AgentState.INVESTIGATING -> colors.cyan
@@ -106,19 +67,6 @@ fun AgentStatusIndicator(
         AgentState.PAUSED -> colors.slate
         AgentState.ERROR -> colors.crimson
     }
-    val dotAlpha = if (reducedMotion || state == AgentState.PAUSED) {
-        1f
-    } else {
-        val infinite = rememberInfiniteTransition(label = "agentDot")
-        val a by infinite.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-            label = "alpha"
-        )
-        a
-    }
-
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
@@ -132,10 +80,10 @@ fun AgentStatusIndicator(
             modifier = Modifier
                 .size(7.dp)
                 .clip(CircleShape)
-                .background(accent.copy(alpha = dotAlpha))
+                .background(accent)
         )
         Text(
-            text = state.label.uppercase(),
+            text = state.label,
             style = MaterialTheme.typography.labelSmall,
             color = accent
         )
@@ -148,12 +96,8 @@ fun IncidentSeverityBadge(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKexColors.current
-    val (accent, icon) = when (severity) {
-        IncidentSeverity.P1 -> colors.crimson to Icons.Default.Error
-        IncidentSeverity.P2 -> colors.amber to Icons.Default.Warning
-        IncidentSeverity.P3 -> colors.cyan to Icons.Default.Info
-        IncidentSeverity.P4 -> colors.emerald to Icons.Default.CheckCircle
-    }
+    val signal = severity.signal()
+    val accent = signal.color(colors)
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
@@ -163,7 +107,7 @@ fun IncidentSeverityBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
+        Icon(imageVector = signal.icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
         Text(
             text = "${severity.code} ${severity.label}",
             style = MaterialTheme.typography.labelSmall,
@@ -191,12 +135,13 @@ fun EnvironmentSelector(
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
-                .heightIn(min = 36.dp)
+                .minimumInteractiveComponentSize()
+                .heightIn(min = 32.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(pillColor.copy(alpha = 0.16f))
                 .border(1.dp, pillColor.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
                 .clickable { expanded = true }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -207,7 +152,7 @@ fun EnvironmentSelector(
                     .background(if (currentEnvironment.isProduction) colors.emerald else pillColor)
             )
             Text(
-                text = currentEnvironment.displayName,
+                text = currentEnvironment.code.substringBefore('-'),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (currentEnvironment.isProduction) colors.onSurfacePrimary else pillColor
             )
@@ -259,7 +204,7 @@ fun EnvironmentSelector(
                         pendingProdConfirm = false
                         onEnvironmentSelected(KexEnvironment.PROD_EU_WEST)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.crimson)
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.crimson, contentColor = colors.onAccent)
                 ) {
                     Text("Confirmer PROD")
                 }
@@ -290,12 +235,13 @@ fun DataFreshnessIndicator(
 
     Row(
         modifier = modifier
-            .heightIn(min = 36.dp)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 32.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(accent.copy(alpha = 0.14f))
             .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .clickable(onClickLabel = "Ouvrir les réglages", onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -374,6 +320,7 @@ fun EmptyState(
     message: String,
     modifier: Modifier = Modifier
 ) {
+    // Une liste vide n'est pas une bonne nouvelle en soi : icône neutre, jamais une coche verte.
     val colors = LocalKexColors.current
     KexGlassCard(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -383,10 +330,10 @@ fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
-                imageVector = Icons.Default.CheckCircle,
+                imageVector = Icons.Default.Inbox,
                 contentDescription = null,
-                tint = colors.emerald,
-                modifier = Modifier.size(36.dp)
+                tint = colors.onSurfaceSecondary,
+                modifier = Modifier.size(28.dp)
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(text = title, style = MaterialTheme.typography.titleMedium, color = colors.onSurfacePrimary)

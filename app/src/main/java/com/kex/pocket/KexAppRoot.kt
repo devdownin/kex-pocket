@@ -16,9 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Rule
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.automirrored.filled.Rule
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Warning
@@ -31,12 +31,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +47,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,12 +66,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.navigation.navDeepLink
-import com.kex.pocket.core.designsystem.components.CosmicGridBackground
 import com.kex.pocket.core.designsystem.components.DataFreshnessIndicator
 import com.kex.pocket.core.designsystem.components.EnvironmentSelector
+import com.kex.pocket.core.designsystem.components.KexBackground
 import com.kex.pocket.core.designsystem.components.NotificationItem
 import com.kex.pocket.core.designsystem.theme.KexTheme
 import com.kex.pocket.core.designsystem.theme.LocalKexColors
+import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.UserRole
 import com.kex.pocket.core.security.BiometricAuthenticator
 import com.kex.pocket.feature.actions.ActionsScreen
@@ -78,14 +85,13 @@ private enum class KexTab(
     val route: String,
     val baseRoute: String,
     val label: String,
-    val topTitle: String,
     val icon: ImageVector
 ) {
-    SUPERVISION("supervision", "supervision", "Supervision", "SUPERVISION", Icons.Default.Speed),
-    INCIDENTS("incidents?incidentId={incidentId}", "incidents", "Incidents", "INCIDENTS", Icons.Default.Warning),
-    AGENT("agent?context={context}", "agent", "Agent IA", "AGENT IA", Icons.Default.SmartToy),
-    INVESTIGATIONS("investigations?taskId={taskId}", "investigations", "Invest.", "INVESTIGATIONS", Icons.Default.AccountTree),
-    ACTIONS("actions?actionId={actionId}", "actions", "Actions", "ACTIONS", Icons.AutoMirrored.Filled.Rule)
+    SUPERVISION("supervision", "supervision", "Supervision", Icons.Default.Speed),
+    INCIDENTS("incidents?incidentId={incidentId}", "incidents", "Incidents", Icons.Default.Warning),
+    AGENT("agent?context={context}", "agent", "Agent IA", Icons.Default.SmartToy),
+    INVESTIGATIONS("investigations?taskId={taskId}", "investigations", "Enquêtes", Icons.Default.AccountTree),
+    ACTIONS("actions?actionId={actionId}", "actions", "Actions", Icons.AutoMirrored.Filled.Rule)
 }
 
 @Composable
@@ -122,108 +128,69 @@ fun KexAppRoot(
             }
         }
 
-        CosmicGridBackground {
+        KexBackground {
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = currentTab.topTitle,
-                                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                color = colors.onSurfacePrimary
-                            )
-                            IconButton(onClick = { showNotificationsDialog = true }) {
-                                BadgedBox(
-                                    badge = {
-                                        if (chrome.unreadNotificationsCount > 0) {
-                                            Badge(containerColor = colors.crimson) {
-                                                Text("${chrome.unreadNotificationsCount}")
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Notifications,
-                                        contentDescription = "Notifications",
-                                        tint = colors.onSurfacePrimary
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            EnvironmentSelector(
-                                currentEnvironment = chrome.preferences.environment,
-                                onEnvironmentSelected = viewModel::selectEnvironment
-                            )
-                            DataFreshnessIndicator(
-                                connectionState = chrome.connectionState,
-                                label = chrome.freshnessLabel,
-                                isStale = chrome.isStale,
-                                onClick = { showDemoControlsDialog = true }
-                            )
-                        }
+                    CompactChrome {
+                        CockpitTopBar(
+                            title = currentTab.label,
+                            chrome = chrome,
+                            onEnvironmentSelected = viewModel::selectEnvironment,
+                            onOpenSettings = { showDemoControlsDialog = true },
+                            onOpenNotifications = { showNotificationsDialog = true }
+                        )
                     }
                 },
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = colors.surface.copy(alpha = 0.96f),
-                        modifier = Modifier.navigationBarsPadding()
-                    ) {
-                        KexTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            val badgeCount = when (tab) {
-                                KexTab.INCIDENTS -> chrome.openCriticalIncidentsBadge
-                                KexTab.INVESTIGATIONS -> chrome.runningInvestigationsBadge
-                                KexTab.ACTIONS -> chrome.pendingActionsBadge
-                                else -> 0
-                            }
-                            val badgeColor = when (tab) {
-                                KexTab.INCIDENTS -> colors.crimson
-                                KexTab.INVESTIGATIONS -> colors.cyan
-                                KexTab.ACTIONS -> colors.amber
-                                else -> colors.cyan
-                            }
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateToTab(tab.baseRoute) },
-                                icon = {
-                                    BadgedBox(
-                                        badge = {
-                                            if (badgeCount > 0) {
-                                                Badge(containerColor = badgeColor) {
-                                                    Text("$badgeCount")
+                    CompactChrome {
+                        NavigationBar(
+                            containerColor = colors.surface.copy(alpha = 0.96f),
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .height(64.dp)
+                        ) {
+                            KexTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                val badgeCount = when (tab) {
+                                    KexTab.INCIDENTS -> chrome.openCriticalIncidentsBadge
+                                    KexTab.INVESTIGATIONS -> chrome.runningInvestigationsBadge
+                                    KexTab.ACTIONS -> chrome.pendingActionsBadge
+                                    else -> 0
+                                }
+                                val badgeColor = when (tab) {
+                                    KexTab.INCIDENTS -> colors.crimson
+                                    KexTab.INVESTIGATIONS -> colors.cyan
+                                    KexTab.ACTIONS -> colors.amber
+                                    else -> colors.cyan
+                                }
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateToTab(tab.baseRoute) },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                if (badgeCount > 0) {
+                                                    Badge(containerColor = badgeColor, contentColor = colors.onAccent) {
+                                                        Text("$badgeCount")
+                                                    }
                                                 }
                                             }
+                                        ) {
+                                            Icon(tab.icon, contentDescription = tab.label)
                                         }
-                                    ) {
-                                        Icon(tab.icon, contentDescription = tab.label)
-                                    }
-                                },
-                                label = { Text(tab.label, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = colors.cyan,
-                                    selectedTextColor = colors.cyan,
-                                    unselectedIconColor = colors.onSurfaceSecondary,
-                                    unselectedTextColor = colors.onSurfaceSecondary,
-                                    indicatorColor = colors.cyan.copy(alpha = 0.16f)
+                                    },
+                                    label = { Text(tab.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = colors.cyan,
+                                        selectedTextColor = colors.cyan,
+                                        unselectedIconColor = colors.onSurfaceSecondary,
+                                        unselectedTextColor = colors.onSurfaceSecondary,
+                                        indicatorColor = colors.cyan.copy(alpha = 0.16f)
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -240,7 +207,7 @@ fun KexAppRoot(
                         composable(route = KexTab.SUPERVISION.baseRoute) {
                             SupervisionScreen(
                                 onOpenIncident = { id -> navController.navigate("incidents?incidentId=$id") },
-                                onOpenInvestigation = { id -> navController.navigate("investigations?taskId=$id") },
+                                onOpenIncidents = { navigateToTab(KexTab.INCIDENTS.baseRoute) },
                                 onOpenActions = { navigateToTab(KexTab.ACTIONS.baseRoute) }
                             )
                         }
@@ -347,7 +314,7 @@ fun KexAppRoot(
         if (showDemoControlsDialog) {
             AlertDialog(
                 onDismissRequest = { showDemoControlsDialog = false },
-                title = { Text("Contrôles Cockpit & Démo") },
+                title = { Text("Réglages et démo") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
@@ -355,7 +322,7 @@ fun KexAppRoot(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Thème Sombre Cosmic", style = MaterialTheme.typography.bodyMedium)
+                            Text("Thème sombre", style = MaterialTheme.typography.bodyMedium)
                             Switch(
                                 checked = chrome.preferences.darkTheme,
                                 onCheckedChange = viewModel::toggleTheme
@@ -366,7 +333,7 @@ fun KexAppRoot(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Simuler mode Hors Ligne / Cache", style = MaterialTheme.typography.bodyMedium)
+                            Text("Simuler le mode hors ligne", style = MaterialTheme.typography.bodyMedium)
                             Switch(
                                 checked = chrome.preferences.simulatedOffline,
                                 onCheckedChange = viewModel::toggleOfflineSimulation
@@ -415,6 +382,80 @@ fun KexAppRoot(
                     TextButton(onClick = { showDemoControlsDialog = false }) { Text("Fermer") }
                 }
             )
+        }
+    }
+}
+
+/**
+ * L'en-tête et la navigation ont une hauteur fixe et répètent des icônes : agrandi, leur texte serait
+ * coupé ou se chevaucherait à 360 dp. Le contenu des écrans, lui, suit le réglage du téléphone sans limite.
+ */
+@Composable
+private fun CompactChrome(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_CHROME_FONT_SCALE)),
+        content = content
+    )
+}
+
+private const val MAX_CHROME_FONT_SCALE = 1f
+
+/** Une seule ligne : titre, environnement, fraîcheur et notifications, pour laisser l'écran aux données. */
+@Composable
+private fun CockpitTopBar(
+    title: String,
+    chrome: AppChromeState,
+    onEnvironmentSelected: (KexEnvironment) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenNotifications: () -> Unit
+) {
+    val colors = LocalKexColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .height(56.dp)
+            .padding(start = 12.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.onSurfacePrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() }
+        )
+        EnvironmentSelector(
+            currentEnvironment = chrome.preferences.environment,
+            onEnvironmentSelected = onEnvironmentSelected
+        )
+        DataFreshnessIndicator(
+            connectionState = chrome.connectionState,
+            label = chrome.freshnessLabel,
+            isStale = chrome.isStale,
+            onClick = onOpenSettings
+        )
+        IconButton(onClick = onOpenNotifications) {
+            BadgedBox(
+                badge = {
+                    if (chrome.unreadNotificationsCount > 0) {
+                        Badge(containerColor = colors.crimson, contentColor = colors.onAccent) {
+                            Text("${chrome.unreadNotificationsCount}")
+                        }
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Notifications,
+                    contentDescription = "Notifications",
+                    tint = colors.onSurfacePrimary
+                )
+            }
         }
     }
 }

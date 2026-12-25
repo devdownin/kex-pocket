@@ -1,15 +1,11 @@
 package com.kex.pocket.feature.supervision
 
 import com.kex.pocket.core.database.UserPreferences
-import com.kex.pocket.core.model.AgentFocus
 import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.AgentSummary
 import com.kex.pocket.core.model.ConnectionState
 import com.kex.pocket.core.model.HealthStatus
 import com.kex.pocket.core.model.KexEnvironment
-import com.kex.pocket.core.model.MetricAccentKind
-import com.kex.pocket.core.model.MetricChartKind
-import com.kex.pocket.core.model.MetricSeries
 import com.kex.pocket.core.model.OverviewSnapshot
 import com.kex.pocket.core.model.UiState
 import com.kex.pocket.core.model.UserRole
@@ -74,23 +70,10 @@ class SupervisionViewModelTest {
 
     private class FakeSupervisionRepo : SupervisionRepository {
         private val now = System.currentTimeMillis()
-        private val series = MetricSeries("s", "CPU", "%", "50%", listOf(10f, 20f, 30f), MetricChartKind.LINE, MetricAccentKind.CYAN)
         private val snap = OverviewSnapshot(
             environment = KexEnvironment.PROD_EU_WEST,
-            healthScore = 86,
             healthStatus = HealthStatus.DEGRADED,
-            healthyApps = 24,
-            totalApps = 25,
-            activeAgents = 4,
-            totalAgents = 4,
-            openIncidents = 1,
             pendingApprovalsCount = 1,
-            currentAgentFocus = AgentFocus("a1", "Kex-Core", AgentState.INVESTIGATING, "Lag", "Obj", "Concl", "Next", 72),
-            priorityAlert = null,
-            kafkaLagSeries = series,
-            cpuSeries = series,
-            dlqSeries = series,
-            recentActivity = emptyList(),
             agents = listOf(AgentSummary("a1", "Kex-Core", "Kafka", AgentState.ACTIVE, null, 3, now)),
             serverTimestampEpochMs = now,
             fetchedAtEpochMs = now
