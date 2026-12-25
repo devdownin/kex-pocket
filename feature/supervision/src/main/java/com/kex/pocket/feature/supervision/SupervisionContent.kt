@@ -59,6 +59,7 @@ internal fun SupervisionContent(
     onOpenIncidents: () -> Unit,
     onOpenActions: () -> Unit,
     onToggleAgent: (String) -> Unit,
+    onOpenTopics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -79,6 +80,7 @@ internal fun SupervisionContent(
             }
         }
         item { ProcessesSection(overview = overview, onOpenIncident = onOpenIncident) }
+        item { TopicsEntryRow(onClick = onOpenTopics) }
         item {
             AlertsSection(
                 alerts = overview.alerts,
@@ -177,12 +179,28 @@ private fun ProcessesSection(overview: OverviewSnapshot, onOpenIncident: (String
 @Composable
 private fun ProcessGrid(processes: List<ProcessTile>, onOpenIncident: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var openedId by rememberSaveable { mutableStateOf<String?>(null) }
+    processes.firstOrNull { it.id == openedId }?.let { opened ->
+        ProcessDetailDialog(
+            tile = opened,
+            onOpenIncident = onOpenIncident,
+            onDismiss = { openedId = null }
+        )
+    }
     val visible = if (expanded) processes else processes.take(COLLAPSED_TILES)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         visible.chunked(TILES_PER_ROW).forEach { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { tile ->
-                    ProcessTileCard(tile = tile, onOpenAlert = onOpenIncident, modifier = Modifier.weight(1f))
+                    ProcessTileCard(
+                        tile = tile,
+                        // Sans historique, un écran intermédiaire n'apprendrait rien : on va droit à l'alerte.
+                        onOpen = {
+                            val alertId = it.alertId
+                            if (it.history.isEmpty() && alertId != null) onOpenIncident(alertId) else openedId = it.id
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 repeat(TILES_PER_ROW - row.size) { Spacer(modifier = Modifier.weight(1f)) }
             }
@@ -191,6 +209,31 @@ private fun ProcessGrid(processes: List<ProcessTile>, onOpenIncident: (String) -
             TextButton(onClick = { expanded = !expanded }) {
                 Text(if (expanded) "Réduire" else "Voir les ${processes.size} processus")
             }
+        }
+    }
+}
+
+@Composable
+private fun TopicsEntryRow(onClick: () -> Unit) {
+    val colors = LocalKexColors.current
+    KexGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 32.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Topics Kafka et lag des groupes",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurfacePrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = colors.onSurfaceSecondary, modifier = Modifier.size(18.dp))
         }
     }
 }

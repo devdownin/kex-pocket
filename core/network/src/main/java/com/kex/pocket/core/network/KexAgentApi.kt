@@ -8,6 +8,7 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * L'API REST de Kex-anHarness, telle qu'elle existe (`/api/agent/...`). Les DTO reprennent les
@@ -19,6 +20,10 @@ import retrofit2.http.Path
 interface KexAgentApi {
     @GET("api/agent/supervision/overview")
     suspend fun getOverview(): SupervisionOverviewDto
+
+    /** Les derniers cycles, gardés dans la mémoire du serveur ; 404 sur un serveur plus ancien. */
+    @GET("api/agent/supervision/history")
+    suspend fun getHistory(@Query("limit") limit: Int): SupervisionHistoryDto
 
     /** Léger : sert de battement de cœur à la place du flux SSE qui n'existe pas côté serveur. */
     @GET("api/agent/supervision/status")
@@ -67,6 +72,16 @@ interface KexAgentApi {
     /** 202 : la boucle part en arrière-plan ; seule une enquête reçue ou triée peut être lancée. */
     @POST("api/agent/investigations/{id}/run")
     suspend fun runInvestigation(@Path("id") investigationId: String): InvestigationDto
+
+    /** Chaque lecture Kafka est un appel d'outil MCP côté serveur : à la demande, jamais en boucle. */
+    @GET("api/agent/kafka/topics")
+    suspend fun getTopics(): KafkaTopicsDto
+
+    @GET("api/agent/kafka/topics/{topic}/lag")
+    suspend fun getTopicLag(@Path("topic") topic: String): KafkaTopicLagDto
+
+    @GET("api/agent/kafka/topics/{topic}/groups/{group}/trend")
+    suspend fun getLagTrend(@Path("topic") topic: String, @Path("group") groupId: String): KafkaLagTrendDto
 }
 
 @Serializable
@@ -259,3 +274,96 @@ data class InvestigationIngestionDto(
 
 /** Le code HTTP d'un échec Retrofit, sans exposer Retrofit aux modules qui appellent l'API. */
 fun Throwable.httpStatusOrNull(): Int? = (this as? retrofit2.HttpException)?.code()
+
+@Serializable
+data class SupervisionHistoryDto(
+    val cycles: List<CyclePointDto> = emptyList(),
+    val processes: List<ProcessSeriesDto> = emptyList()
+)
+
+@Serializable
+data class CyclePointDto(
+    val id: String,
+    val at: String? = null
+)
+
+@Serializable
+data class ProcessSeriesDto(
+    val processId: String,
+    val points: List<ProcessHistoryPointDto> = emptyList()
+)
+
+@Serializable
+data class ProcessHistoryPointDto(
+    val cycleId: String,
+    val state: String = "UNKNOWN",
+    val delayMillis: Long? = null
+)
+
+/** `measured = false` : la valeur manque, et ce n'est pas zéro. */
+@Serializable
+data class MeasuredDto(
+    val value: JsonElement? = null,
+    val measured: Boolean = false,
+    val reason: String? = null
+)
+
+@Serializable
+data class KafkaCoverageDto(
+    val complete: Boolean = false,
+    val stopReason: String? = null,
+    val notReached: List<String> = emptyList(),
+    val detail: String? = null
+)
+
+@Serializable
+data class KafkaTopicDto(
+    val name: String,
+    val partitions: Int = 0,
+    val records: MeasuredDto? = null,
+    val lastActivityMs: MeasuredDto? = null,
+    val deadLetter: Boolean = false
+)
+
+@Serializable
+data class KafkaTopicsDto(
+    val topics: List<KafkaTopicDto> = emptyList(),
+    val coverage: KafkaCoverageDto? = null,
+    val truncated: Boolean = false,
+    val unavailable: String? = null
+)
+
+@Serializable
+data class KafkaGroupLagDto(
+    val groupId: String? = null,
+    val recordLag: MeasuredDto? = null,
+    val lagMillis: MeasuredDto? = null,
+    val verdict: String? = null,
+    val explanation: String? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class KafkaTopicLagDto(
+    val topic: String,
+    val groups: List<KafkaGroupLagDto> = emptyList(),
+    val groupsExamined: Int = 0,
+    val groupsInCluster: Int = 0,
+    val coverage: KafkaCoverageDto? = null,
+    val truncated: Boolean = false,
+    val unavailable: String? = null
+)
+
+@Serializable
+data class KafkaLagTrendDto(
+    val data: LagTrendDataDto? = null,
+    val unavailable: String? = null
+)
+
+@Serializable
+data class LagTrendDataDto(
+    val lagChange: MeasuredDto? = null,
+    val producerRecordsPerSecond: MeasuredDto? = null,
+    val consumerRecordsPerSecond: MeasuredDto? = null,
+    val previousAtMs: MeasuredDto? = null
+)

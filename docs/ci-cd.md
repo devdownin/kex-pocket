@@ -11,6 +11,18 @@
 | **GitHub Pages** | `.github/workflows/static.yml` | `push` sur `main` (`site/**`, `static.yml`), manuel | Déploiement du site de présentation `site/` sur `https://devdownin.github.io/kex-pocket/` |
 | **Dependabot** | `.github/dependabot.yml` | Hebdo (lundi 07:00 Europe/Paris) | PRs de mise à jour `gradle` (groupes AndroidX & Kotlin) et `github-actions` |
 
+## Captures de référence
+
+Les tests `*ScreenshotTest` des modules d'écran rendent le contenu de chaque écran avec Robolectric et le
+comparent à `feature/<module>/src/test/screenshots/*.png` ; au moindre écart, `testDebugUnitTest`
+échoue et la CI joint les images de comparaison (artefact `screenshot-differences`).
+
+Quand un écran change volontairement, poser le label **`captures`** sur la PR :
+`record-screenshots.yml` réenregistre les images sur la machine de référence (Linux de la CI) et les pousse sur
+la branche. Ce commit ne relance pas la CI : regarder les images, puis pousser le commit suivant. Pour les
+regarder en local : `./gradlew testDebugUnitTest -PrecordScreenshots` (les polices d'un autre système peuvent
+différer, ne pas committer ces images).
+
 ## Branch Protection recommandée sur `main`
 
 Dans **Settings → Branches → Branch protection rules (`main`)**, exiger :

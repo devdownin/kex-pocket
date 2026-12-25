@@ -67,6 +67,7 @@ Le dépôt inclut une suite GitHub Actions complète documentée dans [docs/ci-c
 - **`release.yml`** : packaging tagué `v*.*.*` (APKs + AAB `prod`, signature optionnelle, `SHA256SUMS.txt`, GitHub Release, Firebase App Distribution & Google Play Internal optionnels).
 - **`security.yml`** : scan secrets Trivy, soumission du graphe Gradle (`dependency-submission`) et scan vulnérabilités/misconfig (SARIF).
 - **`nightly-instrumented.yml`** : tests instrumentés Compose sur émulateur Android 15 (API 35).
+- **`record-screenshots.yml`** : réenregistre les captures de référence des écrans quand une PR porte le label `captures`.
 - **`static.yml`** : déploiement automatique de `site/` sur GitHub Pages.
 
 ## Licence

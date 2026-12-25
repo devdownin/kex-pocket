@@ -25,6 +25,7 @@ rootProject.name = "KexPocket"
 include(":app")
 include(":core:model")
 include(":core:designsystem")
+include(":core:screenshot")
 include(":core:network")
 include(":core:database")
 include(":core:security")
