@@ -185,7 +185,7 @@ jobs:
         run: rm -f "$KEYSTORE_PATH"
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-artifacts-${{ github.ref_name }}
           path: dist/**
