@@ -19,7 +19,7 @@ Client mobile natif **Android 15+ (API 35)** pour superviser les agents SRE **Ke
 - **Android 15+ pur** : Kotlin `2.0.21`, Jetpack Compose (BOM `2024.12.01`), Material 3, Edge-to-Edge, Predictive Back, `WindowSizeClass`, double thème Sombre/Clair et mode `Reduced Motion`.
 - **Écrans denses et graphiques** : barre des états, tuiles des processus, alertes sur un axe de 24 heures, parcours d'enquête, risque, confiance et échéance. Un graphique ne montre que ce que le serveur fournit ; une valeur absente se lit « — ».
 - **Intégration Kex-anHarness** :
-  - **REST (`/api/agent/...`)** : vue d'ensemble de la supervision, alertes (incidents), décisions (actions) et leur approbation, audit, enquêtes ; battement de cœur sur `supervision/status` et cache Room horodaté.
+  - **REST (`/api/agent/...`)** : vue d'ensemble de la supervision, alertes (incidents), décisions (actions) et leur approbation, audit, enquêtes, historique des processus, performance de l'agent, topics Kafka et lag ; battement de cœur sur `supervision/status` et cache Room horodaté.
   - **Client A2A v1.0 (JSON-RPC 2.0 + SSE)** : carte `/.well-known/agent-card.json`, dialogue `SendStreamingMessage` sur l'endpoint déclaré par la carte, repli `SendMessage`, états `TASK_STATE_*`.
 - **Sécurité & Gouvernance** : Android Keystore AES-256-GCM, clé d'API Kex-anHarness en Bearer (`AuthTokenInterceptor`), `BiometricPrompt` obligatoire en `PROD-EU-WEST`, `Idempotency-Key` UUID, RBAC et redaction automatique des secrets dans les logs.
 
