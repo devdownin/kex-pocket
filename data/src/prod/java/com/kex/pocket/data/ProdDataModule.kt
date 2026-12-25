@@ -12,6 +12,7 @@ import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.NotificationEntry
 import com.kex.pocket.core.model.OverviewSnapshot
+import com.kex.pocket.core.model.PerformanceReading
 import com.kex.pocket.core.model.UserRole
 import com.kex.pocket.core.network.KexAgentApi
 import com.kex.pocket.core.network.KexAgentMapper
@@ -23,6 +24,7 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -197,6 +199,17 @@ class ProdSupervisionRepository @Inject constructor(
                 }
             }
         }
+
+    override suspend fun agentPerformance(environment: KexEnvironment): PerformanceReading {
+        val reading = runCatching { KexAgentMapper.toPerformance(api.getPerformance()) }
+        val error = reading.exceptionOrNull()
+        if (error is CancellationException) throw error
+        return PerformanceReading(
+            readAtEpochMs = System.currentTimeMillis(),
+            performance = reading.getOrNull(),
+            unavailable = error?.unavailableReason(missing = "Ce serveur ne mesure pas l'agent.")
+        )
+    }
 
     /** Kex-anHarness n'a qu'un superviseur : la pause est globale, quel que soit l'agent touché. */
     override suspend fun toggleAgentPause(agentId: String) {

@@ -13,13 +13,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -77,7 +74,14 @@ internal fun TopicsContent(
     val colors = LocalKexColors.current
     val catalog = state.catalog
     Column(modifier = modifier.fillMaxSize()) {
-        TopicsHeader(catalog = catalog, onBack = onBack, onRefresh = onRefresh)
+        SubScreenHeader(
+            title = "Topics Kafka",
+            details = catalog?.takeIf { it.unavailable == null }
+                ?.let { "${it.topics.size} topics · relevé ${KexTimeFormat.clock(it.readAtEpochMs)}" },
+            refreshLabel = "Relire les topics",
+            onBack = onBack,
+            onRefresh = onRefresh
+        )
         when {
             catalog == null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.cyan)
             catalog.unavailable != null -> ErrorState(
@@ -100,29 +104,6 @@ internal fun TopicsContent(
                 )
                 TopicList(catalog = catalog, state = state, onToggleTopic = onToggleTopic, onLoadTrend = onLoadTrend)
             }
-        }
-    }
-}
-
-@Composable
-private fun TopicsHeader(catalog: TopicCatalog?, onBack: () -> Unit, onRefresh: () -> Unit) {
-    val colors = LocalKexColors.current
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour à la supervision", tint = colors.onSurfacePrimary)
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = "Topics Kafka", style = MaterialTheme.typography.titleSmall, color = colors.onSurfacePrimary)
-            if (catalog != null && catalog.unavailable == null) {
-                Text(
-                    text = "${catalog.topics.size} topics · relevé ${KexTimeFormat.clock(catalog.readAtEpochMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceSecondary
-                )
-            }
-        }
-        IconButton(onClick = onRefresh) {
-            Icon(Icons.Default.Refresh, contentDescription = "Relire les topics", tint = colors.onSurfacePrimary)
         }
     }
 }

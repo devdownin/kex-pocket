@@ -11,7 +11,7 @@
 ## Découpage des modules (14 modules)
 - `:app` — Application Hilt, `MainActivity` (`FragmentActivity`, Edge-to-Edge), Scaffold persistant, Navigation 5 onglets, Deep links `kex://`, smoke test instrumenté (`MainActivitySmokeTest`).
 - `:core:model` — Modèles domaine immuables `@Serializable` partagés.
-- `:core:designsystem` — Thème M3 (`KexTheme`), graphiques (`SupervisionCharts`, `HistoryCharts`, `KafkaCharts`, `InvestigationCharts`, `DecisionCharts`), composants réutilisables et tests UI Compose Robolectric (API 35).
+- `:core:designsystem` — Thème M3 (`KexTheme`), graphiques (`SupervisionCharts`, `HistoryCharts`, `KafkaCharts`, `PerformanceCharts`, `InvestigationCharts`, `DecisionCharts`), composants réutilisables et tests UI Compose Robolectric (API 35).
 - `:core:screenshot` — Outillage de test : `captureScreen` compare un écran à sa capture de référence (Roborazzi).
 - `:core:network` — Contrat Retrofit `KexMobileApi`, URLs configurables via `BuildConfig` (`-PkexApiBaseUrl`, `-PkexA2aBaseUrl`), `RuntimeNetworkContext`, intercepteurs (`X-Environment`, `X-Tenant-Id`, `Authorization`, redaction logs), `SseEventClient` résilient (backoff 1s–30s), et package `a2a` (`A2aClient`, `A2aModels`, `A2aEpistemicMapper` + tests `MockWebServer`).
 - `:core:database` — Cache Room horodaté (`serverTimestamp`, `fetchedAt`) et DataStore préférences (`UserPreferencesStore`).

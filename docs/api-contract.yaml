@@ -271,6 +271,28 @@ components:
         duplicate: { type: boolean }
         correlated: { type: [string, 'null'] }
 
+    AgentPerformance:
+      type: object
+      description: Sur la fenêtre d'historique que le serveur garde en mémoire, pas depuis le premier jour.
+      required: [cycles, cyclesFailed, decisionsTaken, autonomousDecisions, humanApprovals, humanRejections, actionsExecuted, actionsFailed, actionsBlocked, approvalsExpired, actionsSimulated]
+      properties:
+        cycles: { type: integer }
+        cyclesFailed: { type: integer }
+        decisionsTaken: { type: integer }
+        autonomousDecisions: { type: integer }
+        humanApprovals: { type: integer }
+        humanRejections: { type: integer }
+        actionsExecuted: { type: integer }
+        actionsFailed: { type: integer }
+        actionsBlocked: { type: integer }
+        approvalsExpired: { type: integer }
+        actionsSimulated: { type: integer }
+        averageCycleMillis: { type: [integer, 'null'], format: int64 }
+        averageResolutionMillis: { type: [integer, 'null'], format: int64 }
+        relevanceRate:
+          type: [number, 'null']
+          description: De 0 à 1 ; null tant qu'aucun humain n'a tranché.
+
     SupervisionHistory:
       type: object
       description: Du plus ancien au plus récent ; en mémoire du serveur, donc vide après un redémarrage.
@@ -623,3 +645,14 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/KafkaLagTrend' }
+
+  /api/agent/supervision/performance:
+    get:
+      operationId: getPerformance
+      summary: Ce que l'agent a fait, décidé et réussi
+      responses:
+        '200':
+          description: Mesure de l'agent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentPerformance' }

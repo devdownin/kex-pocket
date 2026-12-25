@@ -3,6 +3,7 @@ package com.kex.pocket.core.network
 import com.kex.pocket.core.model.ActionLifecycleSteps
 import com.kex.pocket.core.model.ActionProposal
 import com.kex.pocket.core.model.ActionRisk
+import com.kex.pocket.core.model.AgentPerformance
 import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.AgentSummary
 import com.kex.pocket.core.model.AlertWindow
@@ -131,6 +132,23 @@ object KexAgentMapper {
             )
         }.sortedWith(compareBy({ it.state }, { it.name.lowercase() }))
     }
+
+    fun toPerformance(dto: AgentPerformanceDto) = AgentPerformance(
+        cycles = dto.cycles,
+        cyclesFailed = dto.cyclesFailed,
+        averageCycleMillis = dto.averageCycleMillis,
+        decisionsTaken = dto.decisionsTaken,
+        autonomousDecisions = dto.autonomousDecisions,
+        humanApprovals = dto.humanApprovals,
+        humanRejections = dto.humanRejections,
+        relevanceRate = dto.relevanceRate,
+        averageResolutionMillis = dto.averageResolutionMillis,
+        actionsExecuted = dto.actionsExecuted,
+        actionsFailed = dto.actionsFailed,
+        actionsBlocked = dto.actionsBlocked,
+        approvalsExpired = dto.approvalsExpired,
+        actionsSimulated = dto.actionsSimulated
+    )
 
     /** Toutes les séries partagent les colonnes des cycles : un cycle manquant garde sa place, vide. */
     private fun historyOf(processId: String, history: SupervisionHistoryDto?): List<HistoryPoint> {

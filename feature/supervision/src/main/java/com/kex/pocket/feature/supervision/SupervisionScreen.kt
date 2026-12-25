@@ -22,6 +22,7 @@ fun SupervisionScreen(
     onOpenIncidents: () -> Unit,
     onOpenActions: () -> Unit,
     onOpenTopics: () -> Unit,
+    onOpenPerformance: () -> Unit,
     viewModel: SupervisionViewModel = hiltViewModel()
 ) {
     val screenState by viewModel.state.collectAsStateWithLifecycle()
@@ -68,7 +69,8 @@ fun SupervisionScreen(
             onOpenIncidents = onOpenIncidents,
             onOpenActions = onOpenActions,
             onToggleAgent = viewModel::toggleAgentPause,
-            onOpenTopics = onOpenTopics
+            onOpenTopics = onOpenTopics,
+            onOpenPerformance = onOpenPerformance
         )
 
         is UiState.Stale -> SupervisionContent(
@@ -79,7 +81,8 @@ fun SupervisionScreen(
             onOpenIncidents = onOpenIncidents,
             onOpenActions = onOpenActions,
             onToggleAgent = viewModel::toggleAgentPause,
-            onOpenTopics = onOpenTopics
+            onOpenTopics = onOpenTopics,
+            onOpenPerformance = onOpenPerformance
         )
     }
 }

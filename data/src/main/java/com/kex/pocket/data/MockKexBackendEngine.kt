@@ -7,6 +7,7 @@ import com.kex.pocket.core.model.ActionProposal
 import com.kex.pocket.core.model.ActionRisk
 import com.kex.pocket.core.model.AgentContextBanner
 import com.kex.pocket.core.model.AgentMessage
+import com.kex.pocket.core.model.AgentPerformance
 import com.kex.pocket.core.model.AgentRecommendationCta
 import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.AgentSummary
@@ -34,6 +35,7 @@ import com.kex.pocket.core.model.InvestigationStepState
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.NotificationEntry
 import com.kex.pocket.core.model.OverviewSnapshot
+import com.kex.pocket.core.model.PerformanceReading
 import com.kex.pocket.core.model.ProcessCounts
 import com.kex.pocket.core.model.ProcessState
 import com.kex.pocket.core.model.ProcessTile
@@ -192,6 +194,26 @@ class MockKexBackendEngine @Inject constructor(
 
     override fun observeOverview(environment: KexEnvironment): Flow<OverviewSnapshot> =
         _overviews.map { it[environment] ?: it.getValue(KexEnvironment.PROD_EU_WEST) }
+
+    override suspend fun agentPerformance(environment: KexEnvironment) = PerformanceReading(
+        readAtEpochMs = System.currentTimeMillis(),
+        performance = AgentPerformance(
+            cycles = 96,
+            cyclesFailed = 4,
+            averageCycleMillis = 18 * SECOND_MS,
+            decisionsTaken = 23,
+            autonomousDecisions = 9,
+            humanApprovals = 8,
+            humanRejections = 2,
+            relevanceRate = 0.8,
+            averageResolutionMillis = 7 * MINUTE_MS,
+            actionsExecuted = 14,
+            actionsFailed = 1,
+            actionsBlocked = 3,
+            approvalsExpired = 2,
+            actionsSimulated = 1
+        )
+    )
 
     override suspend fun toggleAgentPause(agentId: String) {
         _overviews.update { map ->

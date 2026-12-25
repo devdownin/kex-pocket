@@ -6,9 +6,7 @@ import com.kex.pocket.core.model.TopicCatalog
 import com.kex.pocket.core.model.TopicLag
 import com.kex.pocket.core.network.KafkaMapper
 import com.kex.pocket.core.network.KexAgentApi
-import com.kex.pocket.core.network.httpStatusOrNull
 import kotlinx.coroutines.CancellationException
-import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,13 +29,6 @@ class ProdKafkaRepository @Inject constructor(private val api: KexAgentApi) : Ka
     private suspend fun <T> read(onFailure: (String) -> T, block: suspend () -> T): T =
         runCatching { block() }.getOrElse { error ->
             if (error is CancellationException) throw error
-            onFailure(
-                when (val status = error.httpStatusOrNull()) {
-                    null -> if (error is IOException) "Serveur injoignable." else "Réponse du serveur illisible."
-                    401, 403 -> "Accès refusé : vérifiez la clé d'API dans les réglages."
-                    404 -> "Ce serveur n'expose pas la vue Kafka."
-                    else -> "Le serveur a répondu par une erreur ($status)."
-                }
-            )
+            onFailure(error.unavailableReason(missing = "Ce serveur n'expose pas la vue Kafka."))
         }
 }

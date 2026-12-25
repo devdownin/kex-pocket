@@ -2,6 +2,7 @@ package com.kex.pocket.feature.supervision
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kex.pocket.core.model.AgentPerformance
 import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.AgentSummary
 import com.kex.pocket.core.model.AlertWindow
@@ -13,6 +14,7 @@ import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.LagTrend
 import com.kex.pocket.core.model.LagVerdict
 import com.kex.pocket.core.model.OverviewSnapshot
+import com.kex.pocket.core.model.PerformanceReading
 import com.kex.pocket.core.model.ProcessCounts
 import com.kex.pocket.core.model.ProcessState
 import com.kex.pocket.core.model.ProcessTile
@@ -56,7 +58,8 @@ class SupervisionScreenshotTest {
                 onOpenIncidents = {},
                 onOpenActions = {},
                 onToggleAgent = {},
-                onOpenTopics = {}
+                onOpenTopics = {},
+                onOpenPerformance = {}
             )
         }
 
@@ -103,6 +106,42 @@ class SupervisionScreenshotTest {
             onLoadTrend = {}
         )
     }
+
+    @Test
+    fun performance() = capturePerformance("performance", performance(relevanceRate = 0.8))
+
+    @Test
+    fun performance_sansVerdictHumain() = capturePerformance(
+        name = "performance-sans-verdict",
+        performance = performance(relevanceRate = null).copy(humanApprovals = 0, humanRejections = 0),
+        darkTheme = false
+    )
+
+    private fun capturePerformance(name: String, performance: AgentPerformance, darkTheme: Boolean = true) =
+        composeRule.captureScreen(name, darkTheme) {
+            PerformanceContent(
+                reading = PerformanceReading(CAPTURE_NOW_MS, performance),
+                onBack = {},
+                onRefresh = {}
+            )
+        }
+
+    private fun performance(relevanceRate: Double?) = AgentPerformance(
+        cycles = 96,
+        cyclesFailed = 4,
+        averageCycleMillis = 18_000,
+        decisionsTaken = 23,
+        autonomousDecisions = 9,
+        humanApprovals = 8,
+        humanRejections = 2,
+        relevanceRate = relevanceRate,
+        averageResolutionMillis = 7 * MINUTE_MS,
+        actionsExecuted = 14,
+        actionsFailed = 1,
+        actionsBlocked = 3,
+        approvalsExpired = 2,
+        actionsSimulated = 0
+    )
 
     private fun catalog() = TopicCatalog(
         topics = listOf(

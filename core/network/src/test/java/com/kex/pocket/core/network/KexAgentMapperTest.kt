@@ -282,4 +282,19 @@ class KexAgentMapperTest {
         assertTrue(overview.processes.isNotEmpty())
         assertTrue(overview.processes.all { it.history.isEmpty() })
     }
+
+    @Test
+    fun `sans verdict humain il n'y a pas de taux et une mesure incomplète échoue`() {
+        val body = """
+            {"cycles":3,"cyclesFailed":1,"averageCycleMillis":null,"anomaliesDetected":0,"activeAlerts":0,"decisionsTaken":5,
+             "autonomousDecisions":2,"humanApprovals":0,"humanRejections":0,"relevanceRate":null,"actionsExecuted":2,
+             "actionsFailed":0,"actionsBlocked":0,"approvalsExpired":1,"actionsSimulated":0,"averageResolutionMillis":900}
+        """
+        val performance = KexAgentMapper.toPerformance(json.decodeFromString(body))
+
+        assertNull(performance.relevanceRate)
+        assertNull(performance.averageCycleMillis)
+        assertEquals(3, performance.otherDecisions)
+        assertTrue(runCatching { json.decodeFromString<AgentPerformanceDto>("{}") }.isFailure)
+    }
 }

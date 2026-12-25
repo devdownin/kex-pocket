@@ -55,6 +55,7 @@ connexion OIDC (Authorization Code + PKCE) dans l'app.
 | Supervision | `GET supervision/overview` | santé = part des processus mesurés à l'état OK ; aucun processus mesuré → `INDÉTERMINÉ` |
 | Historique d'un processus | `GET supervision/history?limit=20` | un cycle qui n'a pas relevé le processus reste un trou ; serveur sans historique → pas de bande |
 | Topics Kafka | `GET kafka/topics`, puis `{topic}/lag` et `{topic}/groups/{groupe}/trend` à la demande | verdict repris tel quel ; mesure absente ≠ 0 ; `unavailable` affiché |
+| Performance de l'agent | `GET supervision/performance` | fenêtre récente du serveur ; aucun verdict humain → pas de taux, plutôt que 0 % |
 | Pause / reprise | `POST supervision/pause` / `resume` | le serveur n'a qu'un superviseur : la pause est globale |
 | Incidents | `GET supervision/alerts` | une alerte dédupliquée = un incident ; `ERROR`→P1, `WARNING`→P2, `UNKNOWN`→P3 |
 | Actions | `GET supervision/decisions`, `GET supervision/risks` | une décision = une action ; N0–N1 faible, N2 modéré, N3 ou non déclaré élevé |
