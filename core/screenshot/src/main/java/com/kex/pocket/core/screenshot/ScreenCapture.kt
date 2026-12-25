@@ -48,5 +48,8 @@ fun ComposeContentTestRule.captureScreen(
     )
 }
 
-/** Un pixel sur mille : le lissage passe, un libellé ou une barre qui bouge ne passe pas. */
-private const val CHANGE_THRESHOLD = 0.001f
+/**
+ * Aucun écart admis : deux enregistrements en CI donnent les mêmes pixels, et un mot remplacé n'en
+ * change que quelques centaines sur 1,6 million. Un seuil d'un pour mille l'a laissé passer.
+ */
+private const val CHANGE_THRESHOLD = 0f

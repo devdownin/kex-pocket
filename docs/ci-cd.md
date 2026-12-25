@@ -14,7 +14,7 @@
 ## Captures de référence
 
 Les tests `*ScreenshotTest` des modules d'écran rendent le contenu de chaque écran avec Robolectric et le
-comparent à `feature/<module>/src/test/screenshots/*.png` ; au-delà d'un pixel sur mille, `testDebugUnitTest`
+comparent à `feature/<module>/src/test/screenshots/*.png` ; au moindre écart, `testDebugUnitTest`
 échoue et la CI joint les images de comparaison (artefact `screenshot-differences`).
 
 Quand un écran change volontairement, poser le label **`captures`** sur la PR :
