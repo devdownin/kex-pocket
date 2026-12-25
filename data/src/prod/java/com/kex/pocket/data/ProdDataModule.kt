@@ -187,7 +187,9 @@ class ProdSupervisionRepository @Inject constructor(
                     environmentCode = environment.code,
                     serverTimestamp = { it.serverTimestampEpochMs }
                 ) {
-                    KexAgentMapper.toOverview(api.getOverview(), environment, System.currentTimeMillis())
+                    // L'historique est un plus : son absence (serveur ancien, redémarrage) ne retire pas la vue.
+                    val history = runCatching { api.getHistory(HISTORY_CYCLES) }.getOrNull()
+                    KexAgentMapper.toOverview(api.getOverview(), environment, System.currentTimeMillis(), history)
                 }
                 if (snapshot != null) {
                     lastOverview = snapshot
@@ -208,6 +210,10 @@ class ProdSupervisionRepository @Inject constructor(
 
     override suspend fun forceRefresh() {
         refreshTrigger.tryEmit(Unit)
+    }
+
+    companion object {
+        private const val HISTORY_CYCLES = 20
     }
 }
 
@@ -345,6 +351,7 @@ class ProdNotificationRepository @Inject constructor() : NotificationRepository 
 abstract class ProdDataModule {
     @Binds @Singleton abstract fun bindSessionRepo(impl: ProdSessionRepository): KexSessionRepository
     @Binds @Singleton abstract fun bindSupervisionRepo(impl: ProdSupervisionRepository): SupervisionRepository
+    @Binds @Singleton abstract fun bindKafkaRepo(impl: ProdKafkaRepository): KafkaRepository
     @Binds @Singleton abstract fun bindIncidentRepo(impl: ProdIncidentRepository): IncidentRepository
     @Binds @Singleton abstract fun bindAgentRepo(impl: ProdAgentRepository): AgentRepository
     @Binds @Singleton abstract fun bindInvestigationRepo(impl: ProdInvestigationRepository): InvestigationRepository

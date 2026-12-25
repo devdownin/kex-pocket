@@ -19,6 +19,7 @@ import com.kex.pocket.core.model.EpistemicType
 import com.kex.pocket.core.model.EvidenceItem
 import com.kex.pocket.core.model.EvidenceStatus
 import com.kex.pocket.core.model.HealthStatus
+import com.kex.pocket.core.model.HistoryPoint
 import com.kex.pocket.core.model.HypothesisStatus
 import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.IncidentSeverity
@@ -580,7 +581,7 @@ class MockKexBackendEngine @Inject constructor(
                 ok = count(ProcessState.OK)
             )
             return copy(
-                processes = processes.sortedWith(compareBy({ it.state }, { it.name })),
+                processes = processes.sortedWith(compareBy({ it.state }, { it.name })).map { it.withHistory(fetchedAtEpochMs) },
                 processCounts = counts,
                 healthStatus = when {
                     counts.error > 0 -> HealthStatus.CRITICAL
@@ -592,6 +593,25 @@ class MockKexBackendEngine @Inject constructor(
 
         private fun nominal(vararg names: String): List<ProcessTile> =
             names.map { ProcessTile(id = it, name = it, state = ProcessState.OK, delayMillis = 0L) }
+
+        private const val HISTORY_CYCLES = 20
+        private const val DEGRADED_CYCLES = 7
+        private const val MISSED_CYCLE = 5
+
+        /** Une dégradation progressive jusqu'à l'état courant, avec un cycle qui n'a rien relevé. */
+        private fun ProcessTile.withHistory(now: Long): ProcessTile = copy(
+            history = List(HISTORY_CYCLES) { index ->
+                val at = now - (HISTORY_CYCLES - 1 - index) * 5 * MINUTE_MS
+                val step = index - (HISTORY_CYCLES - 1 - DEGRADED_CYCLES)
+                when {
+                    index == MISSED_CYCLE -> HistoryPoint(at, null)
+                    step <= 0 -> HistoryPoint(at, ProcessState.OK, 0L)
+                    state == ProcessState.ERROR && step < DEGRADED_CYCLES / 2 ->
+                        HistoryPoint(at, ProcessState.WARNING, delayMillis?.let { it * step / DEGRADED_CYCLES })
+                    else -> HistoryPoint(at, state, delayMillis?.let { it * step / DEGRADED_CYCLES })
+                }
+            }
+        )
 
         private fun seedOverviews(): Map<KexEnvironment, OverviewSnapshot> {
             val now = System.currentTimeMillis()

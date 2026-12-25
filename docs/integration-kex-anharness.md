@@ -39,6 +39,7 @@ configurée : vue du téléphone, `localhost` n'est pas le serveur.
 Côté serveur, il faut :
 
 - `kex.a2a.server.enabled=true` pour le dialogue (désactivé par défaut) ;
+- `kex.agent.kafka.connection` vers Kafka SQL Explorer pour les topics et le lag (sinon l'écran dit pourquoi il est vide) ;
 - `kex.agent.investigation.enabled=true` pour l'onglet Enquêtes (sinon la liste reste vide) ;
 - une clé d'API (`KEX_AGENT_API_KEY` ou `kex.agent.api-keys`) ou OIDC. Approuver, rejeter,
   suspendre ou reprendre exige le rôle `OPERATOR` ou `ADMIN` ; le dialogue, `CHAT`.
@@ -52,6 +53,8 @@ connexion OIDC (Authorization Code + PKCE) dans l'app.
 | Écran | Appel | Traduction |
 | :--- | :--- | :--- |
 | Supervision | `GET supervision/overview` | santé = part des processus mesurés à l'état OK ; aucun processus mesuré → `INDÉTERMINÉ` |
+| Historique d'un processus | `GET supervision/history?limit=20` | un cycle qui n'a pas relevé le processus reste un trou ; serveur sans historique → pas de bande |
+| Topics Kafka | `GET kafka/topics`, puis `{topic}/lag` et `{topic}/groups/{groupe}/trend` à la demande | verdict repris tel quel ; mesure absente ≠ 0 ; `unavailable` affiché |
 | Pause / reprise | `POST supervision/pause` / `resume` | le serveur n'a qu'un superviseur : la pause est globale |
 | Incidents | `GET supervision/alerts` | une alerte dédupliquée = un incident ; `ERROR`→P1, `WARNING`→P2, `UNKNOWN`→P3 |
 | Actions | `GET supervision/decisions`, `GET supervision/risks` | une décision = une action ; N0–N1 faible, N2 modéré, N3 ou non déclaré élevé |
@@ -60,7 +63,8 @@ connexion OIDC (Authorization Code + PKCE) dans l'app.
 | Enquêtes | `GET/POST investigations`, `GET investigations/{id}`, `POST investigations/{id}/run` | une étape = un appel d'outil observé |
 | Agent | A2A v1.0 | voir §4 |
 
-Ce que le serveur ne fournit pas n'a pas d'écran : ni séries lag/CPU/DLQ, ni topologie d'incident. Un
+Ce que le serveur ne fournit pas n'a pas d'écran : ni séries CPU/DLQ, ni topologie d'incident. Le lag n'a que
+deux points (relevé courant et précédent), donc une variation et des débits, pas de courbe. Un
 champ absent reste vide ou « — » : confiance, échéance, retard, niveau de risque, date d'une alerte. Le
 push FCM et le flux d'événements temps réel ne sont pas branchés.
 

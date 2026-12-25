@@ -255,4 +255,31 @@ class KexAgentMapperTest {
             InvestigationEventDto(from = from, to = to, at = "2026-12-15T09:0${i + 1}:00Z")
         }
     )
+
+    @Test
+    fun `un cycle qui n'a pas relevé le processus garde sa place sans état`() {
+        val history = json.decodeFromString<SupervisionHistoryDto>(
+            """
+            {"cycles":[{"id":"c1","at":"2026-12-15T09:50:00Z","durationMillis":10,"measured":true,"anomaliesDetected":0,"failure":null},
+                       {"id":"c2","at":"2026-12-15T09:55:00Z","durationMillis":10,"measured":false,"anomaliesDetected":null,"failure":"budget"},
+                       {"id":"c3","at":"2026-12-15T10:00:00Z","durationMillis":10,"measured":true,"anomaliesDetected":1,"failure":null}],
+             "processes":[{"processId":"orders","points":[
+                {"cycleId":"c1","at":"2026-12-15T09:50:00Z","state":"OK","delayMillis":0},
+                {"cycleId":"c3","at":"2026-12-15T10:00:00Z","state":"WARNING","delayMillis":null}]}]}
+            """
+        )
+        val overview = KexAgentMapper.toOverview(json.decodeFromString(overviewJson), env, now, history)
+
+        val points = overview.processes.first { it.id == "orders" }.history
+        assertEquals(listOf(ProcessState.OK, null, ProcessState.WARNING), points.map { it.state })
+        assertEquals(listOf(0L, null, null), points.map { it.delayMillis })
+        assertTrue(overview.processes.filter { it.id != "orders" }.all { it.history.isEmpty() })
+    }
+
+    @Test
+    fun `sans historique la vue d'ensemble reste complète`() {
+        val overview = KexAgentMapper.toOverview(json.decodeFromString(overviewJson), env, now)
+        assertTrue(overview.processes.isNotEmpty())
+        assertTrue(overview.processes.all { it.history.isEmpty() })
+    }
 }

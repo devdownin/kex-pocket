@@ -5,23 +5,30 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import com.kex.pocket.core.designsystem.components.MilestoneState
 import com.kex.pocket.core.designsystem.components.ToolCallOutcome
+import com.kex.pocket.core.designsystem.components.barFraction
+import com.kex.pocket.core.designsystem.components.delaySegments
 import com.kex.pocket.core.designsystem.components.expiryState
 import com.kex.pocket.core.designsystem.components.laneSpan
 import com.kex.pocket.core.designsystem.components.lifecycleMilestones
 import com.kex.pocket.core.designsystem.components.outcome
 import com.kex.pocket.core.designsystem.components.percentLabel
 import com.kex.pocket.core.designsystem.components.phaseTotals
+import com.kex.pocket.core.designsystem.components.rateLabel
 import com.kex.pocket.core.designsystem.components.riskLabel
+import com.kex.pocket.core.designsystem.components.trendLabel
 import com.kex.pocket.core.designsystem.format.KexTimeFormat
 import com.kex.pocket.core.designsystem.theme.DarkKexColors
 import com.kex.pocket.core.designsystem.theme.KexColorTokens
 import com.kex.pocket.core.designsystem.theme.LightKexColors
 import com.kex.pocket.core.model.ActionLifecycleSteps
 import com.kex.pocket.core.model.ActionRisk
+import com.kex.pocket.core.model.HistoryPoint
 import com.kex.pocket.core.model.InvestigationPhase
 import com.kex.pocket.core.model.InvestigationPhaseKind
 import com.kex.pocket.core.model.InvestigationStep
 import com.kex.pocket.core.model.InvestigationStepState
+import com.kex.pocket.core.model.LagTrend
+import com.kex.pocket.core.model.ProcessState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -125,6 +132,33 @@ class ChartLogicTest {
             listOf(done, done, done, failed),
             states(ActionLifecycleSteps("t0", approvedAt = "t1", executedAt = "t2", failedAt = "t3"))
         )
+    }
+
+    @Test
+    fun `un retard absent coupe la courbe au lieu de tomber à zéro`() {
+        val points = listOf(10L, 20L, null, 30L).mapIndexed { index, delay ->
+            HistoryPoint(atEpochMs = index.toLong(), state = ProcessState.OK, delayMillis = delay)
+        }
+
+        assertEquals(listOf(listOf(0, 1), listOf(3)), delaySegments(points).map { segment -> segment.map { it.index } })
+        assertEquals(emptyList<Any>(), delaySegments(points.map { it.copy(delayMillis = null) }))
+    }
+
+    @Test
+    fun `une valeur non mesurée n'a pas de barre et zéro en a une vide`() {
+        assertEquals(null, barFraction(null, 10L))
+        assertEquals(null, barFraction(0L, 0L))
+        assertEquals(0f, barFraction(0L, 10L))
+        assertEquals(0.5f, barFraction(5L, 10L))
+    }
+
+    @Test
+    fun `la tendance dit le sens du lag ou qu'elle ne le connaît pas`() {
+        assertEquals("Variation du lag non mesurée", trendLabel(LagTrend(producedPerSecond = 4.0)))
+        assertEquals("Le lag a monté de 40", trendLabel(LagTrend(lagChange = 40)))
+        assertEquals("Le lag a baissé de 40", trendLabel(LagTrend(lagChange = -40)))
+        assertEquals("0,4/s", rateLabel(0.4))
+        assertEquals("0/s", rateLabel(0.0))
     }
 
     @Test

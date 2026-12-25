@@ -11,6 +11,7 @@ import com.kex.pocket.core.model.EpistemicType
 import com.kex.pocket.core.model.EvidenceItem
 import com.kex.pocket.core.model.EvidenceStatus
 import com.kex.pocket.core.model.HealthStatus
+import com.kex.pocket.core.model.HistoryPoint
 import com.kex.pocket.core.model.HypothesisStatus
 import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.IncidentSeverity
@@ -78,7 +79,12 @@ object KexAgentMapper {
         else -> ProcessState.UNKNOWN
     }
 
-    fun toOverview(dto: SupervisionOverviewDto, environment: KexEnvironment, nowEpochMs: Long): OverviewSnapshot {
+    fun toOverview(
+        dto: SupervisionOverviewDto,
+        environment: KexEnvironment,
+        nowEpochMs: Long,
+        history: SupervisionHistoryDto? = null
+    ): OverviewSnapshot {
         val state = agentState(dto.agent)
         val lastCycleMs = epochMs(dto.agent.lastCycleAt)
         return OverviewSnapshot(
@@ -105,14 +111,14 @@ object KexAgentMapper {
                 unknown = dto.processesUnknown,
                 ok = dto.processesOk
             ),
-            processes = processTiles(dto),
+            processes = processTiles(dto, history),
             alerts = dto.alerts.map(::alertWindow).sortedWith(ALERT_ORDER),
             nextDecisionTitle = dto.pending.firstOrNull()?.let { it.action ?: it.objective }
         )
     }
 
     /** Les plus graves d'abord, puis l'ordre alphabétique : une tuile ne change pas de place sans raison. */
-    private fun processTiles(dto: SupervisionOverviewDto): List<ProcessTile> {
+    private fun processTiles(dto: SupervisionOverviewDto, history: SupervisionHistoryDto?): List<ProcessTile> {
         val worstAlert = dto.alerts.groupBy { it.processId }.mapValues { (_, alerts) -> alerts.minBy { severity(it.severity) } }
         return dto.processes.map { process ->
             ProcessTile(
@@ -120,9 +126,22 @@ object KexAgentMapper {
                 name = process.name ?: process.processId,
                 state = processState(process.state),
                 delayMillis = process.delayMillis,
-                alertId = worstAlert[process.processId]?.id
+                alertId = worstAlert[process.processId]?.id,
+                history = historyOf(process.processId, history)
             )
         }.sortedWith(compareBy({ it.state }, { it.name.lowercase() }))
+    }
+
+    /** Toutes les séries partagent les colonnes des cycles : un cycle manquant garde sa place, vide. */
+    private fun historyOf(processId: String, history: SupervisionHistoryDto?): List<HistoryPoint> {
+        val points = history?.processes?.firstOrNull { it.processId == processId }?.points.orEmpty().associateBy { it.cycleId }
+        if (points.isEmpty()) return emptyList()
+        return history?.cycles.orEmpty().mapNotNull { cycle ->
+            val point = points[cycle.id]
+            epochMs(cycle.at)?.let { at ->
+                HistoryPoint(atEpochMs = at, state = point?.let { processState(it.state) }, delayMillis = point?.delayMillis)
+            }
+        }
     }
 
     private fun alertWindow(alert: AlertDto) = AlertWindow(

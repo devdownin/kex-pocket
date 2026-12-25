@@ -269,6 +269,16 @@ jobs:
                           out.write(f"| `{ctype}` | {cov} | {miss} | **{pct:.1f}%** |\n")
           PY
 
+      # Images obtenues et différences, quand un écran s'écarte de sa capture de référence.
+      - name: Upload screenshot differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-differences
+          path: feature/*/build/outputs/roborazzi/**
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Upload unit test & JaCoCo reports
         if: always()
         uses: actions/upload-artifact@v4

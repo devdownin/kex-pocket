@@ -1,0 +1,72 @@
+name: Record Reference Screenshots
+
+# Poser le label `captures` sur une PR réenregistre les captures de référence et les pousse sur sa
+# branche. Un commit poussé par GITHUB_TOKEN ne relance pas la CI : il faut un commit humain ensuite,
+# ce qui oblige à regarder les images avant de fusionner.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: record-screenshots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    name: Record & Commit Screenshots
+    # Jamais sur un fork : ce job écrit sur la branche.
+    if: >-
+      github.event.label.name == 'captures' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+          chmod +x gradlew
+
+      - name: Record screenshots
+        run: |
+          rm -rf feature/*/src/test/screenshots
+          ./gradlew -PrecordScreenshots --stacktrace \
+            :feature:supervision:testDebugUnitTest --tests '*ScreenshotTest' \
+            :feature:incidents:testDebugUnitTest --tests '*ScreenshotTest' \
+            :feature:investigations:testDebugUnitTest --tests '*ScreenshotTest' \
+            :feature:actions:testDebugUnitTest --tests '*ScreenshotTest'
+
+      - name: Commit references
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git add feature/*/src/test/screenshots
+          if git diff --cached --quiet; then
+            echo "Captures inchangées." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Réenregistrer les captures de référence"
+          git push origin "HEAD:refs/heads/${HEAD_REF}"

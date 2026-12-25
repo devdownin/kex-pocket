@@ -9,9 +9,12 @@ import com.kex.pocket.core.model.ConnectionState
 import com.kex.pocket.core.model.Incident
 import com.kex.pocket.core.model.Investigation
 import com.kex.pocket.core.model.KexEnvironment
+import com.kex.pocket.core.model.LagTrend
 import com.kex.pocket.core.model.NotificationEntry
 import com.kex.pocket.core.model.OverviewSnapshot
 import com.kex.pocket.core.model.QuickPrompt
+import com.kex.pocket.core.model.TopicCatalog
+import com.kex.pocket.core.model.TopicLag
 import com.kex.pocket.core.model.UserRole
 import kotlinx.coroutines.flow.Flow
 
@@ -33,6 +36,16 @@ interface SupervisionRepository {
     fun observeOverview(environment: KexEnvironment): Flow<OverviewSnapshot>
     suspend fun toggleAgentPause(agentId: String)
     suspend fun forceRefresh()
+}
+
+/**
+ * Lectures Kafka à la demande, sans cache : un lag d'hier affiché comme celui d'aujourd'hui serait
+ * pire que rien. Un échec revient dans `unavailable`, jamais en liste vide.
+ */
+interface KafkaRepository {
+    suspend fun topics(environment: KexEnvironment): TopicCatalog
+    suspend fun topicLag(topic: String): TopicLag
+    suspend fun lagTrend(topic: String, groupId: String): LagTrend
 }
 
 interface IncidentRepository {

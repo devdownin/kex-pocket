@@ -5,7 +5,7 @@ info:
   description: >
     Sous-ensemble de l'API REST de Kex-anHarness (/api/agent/...) que le client Android
     com.kex.pocket appelle, recopié des contrôleurs du serveur (SupervisionController,
-    InvestigationController). Ce fichier ne définit pas l'API : il décrit ce que l'app en lit,
+    InvestigationController, KafkaViewController). Ce fichier ne définit pas l'API : il décrit ce que l'app en lit,
     pour qu'une dérive se voie en revue. Le dialogue avec l'agent passe par A2A v1.0
     (/.well-known/agent-card.json puis JSON-RPC sur /api/agent/a2a/v1), décrit dans
     docs/integration-kex-anharness.md. La version 1.0.0 de ce fichier décrivait une API /mobile/v1
@@ -271,6 +271,107 @@ components:
         duplicate: { type: boolean }
         correlated: { type: [string, 'null'] }
 
+    SupervisionHistory:
+      type: object
+      description: Du plus ancien au plus récent ; en mémoire du serveur, donc vide après un redémarrage.
+      properties:
+        cycles:
+          type: array
+          items:
+            type: object
+            required: [id]
+            properties:
+              id: { type: string }
+              at: { type: [string, 'null'], format: date-time }
+        processes:
+          type: array
+          items:
+            type: object
+            required: [processId]
+            properties:
+              processId: { type: string }
+              points:
+                type: array
+                description: Un cycle absent n'a pas relevé ce processus.
+                items:
+                  type: object
+                  required: [cycleId, state]
+                  properties:
+                    cycleId: { type: string }
+                    state: { $ref: '#/components/schemas/ProcessState' }
+                    delayMillis: { type: [integer, 'null'], format: int64 }
+
+    Measured:
+      type: object
+      description: measured = false, la valeur manque ; ce n'est pas zéro.
+      required: [measured]
+      properties:
+        value: { type: [number, 'null'] }
+        measured: { type: boolean }
+        reason: { type: [string, 'null'] }
+
+    KafkaCoverage:
+      type: [object, 'null']
+      properties:
+        complete: { type: boolean }
+        stopReason: { type: [string, 'null'] }
+        notReached: { type: array, items: { type: string } }
+        detail: { type: [string, 'null'] }
+
+    KafkaTopics:
+      type: object
+      properties:
+        topics:
+          type: array
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              partitions: { type: integer }
+              records: { $ref: '#/components/schemas/Measured' }
+              lastActivityMs: { $ref: '#/components/schemas/Measured' }
+              deadLetter: { type: boolean }
+        coverage: { $ref: '#/components/schemas/KafkaCoverage' }
+        truncated: { type: boolean }
+        unavailable: { type: [string, 'null'] }
+
+    KafkaTopicLag:
+      type: object
+      required: [topic]
+      properties:
+        topic: { type: string }
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              groupId: { type: [string, 'null'] }
+              recordLag: { $ref: '#/components/schemas/Measured' }
+              lagMillis: { $ref: '#/components/schemas/Measured' }
+              verdict:
+                type: [string, 'null']
+                description: CAUGHT_UP, BEHIND, STALLED, PARTIAL, AHEAD ou UNKNOWN ; repris tel quel.
+              explanation: { type: [string, 'null'] }
+              error: { type: [string, 'null'] }
+        groupsExamined: { type: integer }
+        groupsInCluster: { type: integer }
+        coverage: { $ref: '#/components/schemas/KafkaCoverage' }
+        truncated: { type: boolean }
+        unavailable: { type: [string, 'null'] }
+
+    KafkaLagTrend:
+      type: object
+      properties:
+        data:
+          type: [object, 'null']
+          properties:
+            lagChange: { $ref: '#/components/schemas/Measured' }
+            producerRecordsPerSecond: { $ref: '#/components/schemas/Measured' }
+            consumerRecordsPerSecond: { $ref: '#/components/schemas/Measured' }
+            previousAtMs: { $ref: '#/components/schemas/Measured' }
+        unavailable: { type: [string, 'null'] }
+
 paths:
   /api/agent/supervision/overview:
     get:
@@ -460,3 +561,65 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Investigation' }
+
+  /api/agent/supervision/history:
+    get:
+      operationId: getHistory
+      summary: Derniers cycles et état de chaque processus
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, maximum: 100 }
+      responses:
+        '200':
+          description: Historique
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupervisionHistory' }
+
+  /api/agent/kafka/topics:
+    get:
+      operationId: getTopics
+      summary: Topics relevés par Kafka SQL Explorer
+      responses:
+        '200':
+          description: Topics, ou la raison de leur absence dans unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KafkaTopics' }
+
+  /api/agent/kafka/topics/{topic}/lag:
+    get:
+      operationId: getTopicLag
+      summary: Lag des groupes qui lisent un topic
+      parameters:
+        - name: topic
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Lag par groupe
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KafkaTopicLag' }
+
+  /api/agent/kafka/topics/{topic}/groups/{group}/trend:
+    get:
+      operationId: getLagTrend
+      summary: Écart de lag avec le relevé précédent
+      parameters:
+        - name: topic
+          in: path
+          required: true
+          schema: { type: string }
+        - name: group
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Deux points, pas une série
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KafkaLagTrend' }

@@ -90,17 +90,16 @@ fun ProcessStateBar(
     }
 }
 
-/** Une tuile par processus : état, nom, retard. Elle ne s'ouvre que si une alerte l'attend derrière. */
+/** Une tuile par processus : état, nom, retard, derniers cycles. Elle ne s'ouvre que s'il y a quelque chose derrière. */
 @Composable
 fun ProcessTileCard(
     tile: ProcessTile,
-    onOpenAlert: (String) -> Unit,
+    onOpen: (ProcessTile) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalKexColors.current
     val signal = tile.state.signal()
     val shape = RoundedCornerShape(8.dp)
-    val alertId = tile.alertId
     val delay = KexTimeFormat.delay(tile.delayMillis)
     Column(
         modifier = modifier
@@ -109,8 +108,8 @@ fun ProcessTileCard(
             .background(colors.surface)
             .border(1.dp, if (tile.state == ProcessState.OK) colors.outline else signal.color(colors), shape)
             .then(
-                if (alertId != null) {
-                    Modifier.clickable(onClickLabel = "Ouvrir l'alerte") { onOpenAlert(alertId) }
+                if (tile.alertId != null || tile.history.isNotEmpty()) {
+                    Modifier.clickable(onClickLabel = "Ouvrir le détail") { onOpen(tile) }
                 } else {
                     Modifier
                 }
@@ -140,8 +139,13 @@ fun ProcessTileCard(
             color = colors.onSurfaceSecondary,
             maxLines = 1
         )
+        if (tile.history.isNotEmpty()) {
+            HistoryStrip(points = tile.history.takeLast(TILE_CYCLES), modifier = Modifier.height(10.dp))
+        }
     }
 }
+
+private const val TILE_CYCLES = 12
 
 /** Position d'une alerte sur l'axe, en fractions de 0 (il y a 24 h) à 1 (le relevé). */
 data class LaneSpan(val start: Float, val end: Float, val startsBefore: Boolean)

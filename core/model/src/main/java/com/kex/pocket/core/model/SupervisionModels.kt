@@ -34,6 +34,7 @@ data class ProcessCounts(
  *
  * @param delayMillis retard observé ; `null` quand la donnée manque, ce qui n'est pas « aucun retard »
  * @param alertId l'alerte ouverte la plus grave de ce processus, s'il y en a une
+ * @param history les derniers cycles, du plus ancien au plus récent ; vide quand le serveur n'en a pas
  */
 @Serializable
 data class ProcessTile(
@@ -41,7 +42,20 @@ data class ProcessTile(
     val name: String,
     val state: ProcessState,
     val delayMillis: Long? = null,
-    val alertId: String? = null
+    val alertId: String? = null,
+    val history: List<HistoryPoint> = emptyList()
+)
+
+/**
+ * Un cycle de supervision vu d'un processus.
+ *
+ * @param state `null` quand le cycle n'a pas relevé ce processus : ni sain, ni même « sans mesure »
+ */
+@Serializable
+data class HistoryPoint(
+    val atEpochMs: Long,
+    val state: ProcessState?,
+    val delayMillis: Long? = null
 )
 
 /** Une alerte ouverte, placée entre sa première et sa dernière observation. */

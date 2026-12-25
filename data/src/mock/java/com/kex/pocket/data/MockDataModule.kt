@@ -11,6 +11,7 @@ import javax.inject.Singleton
 abstract class MockDataModule {
     @Binds @Singleton abstract fun bindSessionRepo(impl: MockKexBackendEngine): KexSessionRepository
     @Binds @Singleton abstract fun bindSupervisionRepo(impl: MockKexBackendEngine): SupervisionRepository
+    @Binds @Singleton abstract fun bindKafkaRepo(impl: MockKafkaRepository): KafkaRepository
     @Binds @Singleton abstract fun bindIncidentRepo(impl: MockKexBackendEngine): IncidentRepository
     @Binds @Singleton abstract fun bindAgentRepo(impl: MockKexBackendEngine): AgentRepository
     @Binds @Singleton abstract fun bindInvestigationRepo(impl: MockKexBackendEngine): InvestigationRepository

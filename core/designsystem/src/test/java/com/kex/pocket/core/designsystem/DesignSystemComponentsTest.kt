@@ -13,8 +13,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kex.pocket.core.designsystem.components.ApprovalPanel
 import com.kex.pocket.core.designsystem.components.DecisionGauges
 import com.kex.pocket.core.designsystem.components.EpistemicBadge
+import com.kex.pocket.core.designsystem.components.GroupLagRow
 import com.kex.pocket.core.designsystem.components.HypothesisBars
 import com.kex.pocket.core.designsystem.components.InvestigationPathBar
+import com.kex.pocket.core.designsystem.components.ProcessHistoryChart
 import com.kex.pocket.core.designsystem.components.ProcessStateBar
 import com.kex.pocket.core.designsystem.components.ProcessTileCard
 import com.kex.pocket.core.designsystem.theme.KexTheme
@@ -23,11 +25,14 @@ import com.kex.pocket.core.model.ActionLifecycleSteps
 import com.kex.pocket.core.model.ActionProposal
 import com.kex.pocket.core.model.ActionRisk
 import com.kex.pocket.core.model.EpistemicType
+import com.kex.pocket.core.model.GroupLag
+import com.kex.pocket.core.model.HistoryPoint
 import com.kex.pocket.core.model.HypothesisStatus
 import com.kex.pocket.core.model.InvestigationHypothesis
 import com.kex.pocket.core.model.InvestigationPhase
 import com.kex.pocket.core.model.InvestigationPhaseKind
 import com.kex.pocket.core.model.KexEnvironment
+import com.kex.pocket.core.model.LagVerdict
 import com.kex.pocket.core.model.ProcessCounts
 import com.kex.pocket.core.model.ProcessState
 import com.kex.pocket.core.model.ProcessTile
@@ -65,7 +70,7 @@ class DesignSystemComponentsTest {
     @Test
     fun tuile_sansRetardMesure_neDitPasALHeure() {
         render(darkTheme = false) {
-            ProcessTileCard(tile = ProcessTile("p", "reporting-db", ProcessState.UNKNOWN, null), onOpenAlert = {})
+            ProcessTileCard(tile = ProcessTile("p", "reporting-db", ProcessState.UNKNOWN, null), onOpen = {})
         }
         composeRule.onNodeWithContentDescription("reporting-db, sans mesure, retard : —").assertIsDisplayed()
     }
@@ -76,11 +81,27 @@ class DesignSystemComponentsTest {
         render {
             ProcessTileCard(
                 tile = ProcessTile("p", "payments", ProcessState.ERROR, 60_000L, alertId = "INC-1"),
-                onOpenAlert = { opened = it }
+                onOpen = { opened = it.alertId }
             )
         }
         composeRule.onNodeWithContentDescription("payments, en erreur, +1 min").performClick()
         assertEquals("INC-1", opened)
+    }
+
+    @Test
+    fun groupe_sansMesure_neDitPasZeroMessage() {
+        render { GroupLagRow(group = GroupLag("cg", LagVerdict.UNKNOWN), maxLag = 10L) }
+        composeRule.onNodeWithText("lag non mesuré").assertIsDisplayed()
+        composeRule.onNodeWithText("Non mesuré").assertIsDisplayed()
+    }
+
+    @Test
+    fun historique_nommeLesCyclesSansReleve() {
+        render {
+            ProcessHistoryChart(points = listOf(HistoryPoint(0L, ProcessState.OK, 0L), HistoryPoint(1L, null)))
+        }
+        composeRule.onNodeWithText("1 sans relevé").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("2 derniers cycles : 1 OK, 1 sans relevé").assertIsDisplayed()
     }
 
     @Test
