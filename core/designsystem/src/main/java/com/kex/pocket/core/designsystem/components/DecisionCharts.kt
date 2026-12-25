@@ -302,6 +302,13 @@ fun lifecycleMilestones(lifecycle: ActionLifecycleSteps): List<Pair<String, Mile
     )
 }
 
+/** L'issue en un mot ; un rejet ou un échec prime sur le dernier jalon franchi, qui se lirait comme un succès. */
+fun outcomeLabel(lifecycle: ActionLifecycleSteps): String = when {
+    lifecycle.rejectedAt != null -> "rejetée"
+    lifecycle.isFailed -> "en échec"
+    else -> lifecycleMilestones(lifecycle).last { it.second == MilestoneState.DONE }.first
+}
+
 /** Une décision passée, sur une ligne : ses quatre jalons, son titre, son issue. */
 @Composable
 fun PastDecisionRow(
@@ -311,7 +318,7 @@ fun PastDecisionRow(
     val colors = LocalKexColors.current
     val milestones = lifecycleMilestones(action.lifecycle)
     val failure = action.lifecycle.failureReason
-    val outcome = failure ?: action.postVerificationSummary ?: milestones.last { it.second == MilestoneState.DONE }.first
+    val outcome = failure ?: action.postVerificationSummary ?: outcomeLabel(action.lifecycle)
     Column(
         modifier = modifier
             .fillMaxWidth()

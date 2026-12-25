@@ -11,6 +11,7 @@ import com.kex.pocket.core.designsystem.components.expiryState
 import com.kex.pocket.core.designsystem.components.laneSpan
 import com.kex.pocket.core.designsystem.components.lifecycleMilestones
 import com.kex.pocket.core.designsystem.components.outcome
+import com.kex.pocket.core.designsystem.components.outcomeLabel
 import com.kex.pocket.core.designsystem.components.percentLabel
 import com.kex.pocket.core.designsystem.components.phaseTotals
 import com.kex.pocket.core.designsystem.components.rateLabel
@@ -159,6 +160,13 @@ class ChartLogicTest {
         assertEquals("Le lag a baissé de 40", trendLabel(LagTrend(lagChange = -40)))
         assertEquals("0,4/s", rateLabel(0.4))
         assertEquals("0/s", rateLabel(0.0))
+    }
+
+    @Test
+    fun `une décision rejetée ou en échec ne se lit pas comme proposée ou approuvée`() {
+        assertEquals("rejetée", outcomeLabel(ActionLifecycleSteps("t0", rejectedAt = "t1")))
+        assertEquals("en échec", outcomeLabel(ActionLifecycleSteps("t0", approvedAt = "t1", failedAt = "t2")))
+        assertEquals("exécutée", outcomeLabel(ActionLifecycleSteps("t0", approvedAt = "t1", executedAt = "t2")))
     }
 
     @Test
