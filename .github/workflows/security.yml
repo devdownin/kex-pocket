@@ -61,7 +61,7 @@ jobs:
           chmod +x gradlew
 
       - name: Submit Gradle dependency graph to GitHub
-        uses: gradle/actions/dependency-submission@v4
+        uses: gradle/actions/dependency-submission@v6
 
   dependency-and-config-scan:
     name: Dependency & Misconfiguration Scan (Trivy)
