@@ -6,18 +6,24 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
 /**
- * L'API REST de Kex-anHarness, telle qu'elle existe (`/api/agent/...`). Les DTO reprennent les
- * records Java du serveur, champ pour champ, en ne gardant que ce que l'app lit : la supervision
- * est en camelCase, les investigations en snake_case là où le serveur pose un `@JsonProperty`.
+ * L'API REST d'Argos Supervisor (`Kex-anHarness`), telle qu'elle existe (`/api/agent/...`). Les DTO
+ * reprennent les records Java du serveur, champ pour champ, en ne gardant que ce que l'app lit : la
+ * supervision est en camelCase, les investigations en snake_case là où le serveur pose un
+ * `@JsonProperty`.
  *
  * Elle remplace un contrat `/mobile/v1` que le serveur n'a jamais exposé.
  */
 interface KexAgentApi {
+    /** Identité résolue par le serveur (acteur, locataire, rôles réels, fonctions montées). */
+    @GET("api/agent/whoami")
+    suspend fun getWhoAmI(): WhoAmIDto
+
     @GET("api/agent/supervision/overview")
     suspend fun getOverview(): SupervisionOverviewDto
 
@@ -50,14 +56,39 @@ interface KexAgentApi {
     @GET("api/agent/supervision/decisions")
     suspend fun getDecisions(): List<DecisionDto>
 
+    /** Appel MCP exact qui sera exécuté à l'approbation d'une décision gouvernée. */
+    @GET("api/agent/supervision/decisions/{id}/call")
+    suspend fun getDecisionCall(@Path("id") decisionId: String): PlannedCallDto
+
     @POST("api/agent/supervision/decisions/{id}/approve")
-    suspend fun approveDecision(@Path("id") decisionId: String): DecisionDto
+    suspend fun approveDecision(
+        @Path("id") decisionId: String,
+        @Header("Idempotency-Key") idempotencyKey: String? = null
+    ): DecisionDto
 
     @POST("api/agent/supervision/decisions/{id}/reject")
     suspend fun rejectDecision(
         @Path("id") decisionId: String,
-        @Body payload: RejectionRequestDto
+        @Body payload: RejectionRequestDto,
+        @Header("Idempotency-Key") idempotencyKey: String? = null
     ): DecisionDto
+
+    /** Propositions de supervision ARGOS issues des manifestes de conception. */
+    @GET("api/agent/supervision/proposals")
+    suspend fun getProposals(): List<SupervisionProposalDto>
+
+    @POST("api/agent/supervision/proposals/{id}/approve")
+    suspend fun approveProposal(
+        @Path("id") proposalId: String,
+        @Header("Idempotency-Key") idempotencyKey: String? = null
+    ): SupervisionProposalDto
+
+    @POST("api/agent/supervision/proposals/{id}/reject")
+    suspend fun rejectProposal(
+        @Path("id") proposalId: String,
+        @Body payload: RejectionRequestDto,
+        @Header("Idempotency-Key") idempotencyKey: String? = null
+    ): SupervisionProposalDto
 
     @GET("api/agent/supervision/audit")
     suspend fun getAudit(): List<AuditEntryDto>
@@ -75,6 +106,13 @@ interface KexAgentApi {
     /** 202 : la boucle part en arrière-plan ; seule une enquête reçue ou triée peut être lancée. */
     @POST("api/agent/investigations/{id}/run")
     suspend fun runInvestigation(@Path("id") investigationId: String): InvestigationDto
+
+    /** Verdict humain sur une enquête en phase CONFIRMING. */
+    @POST("api/agent/investigations/{id}/confirm")
+    suspend fun confirmInvestigation(
+        @Path("id") investigationId: String,
+        @Body payload: InvestigationConfirmRequestDto
+    ): InvestigationDto
 
     /** Chaque lecture Kafka est un appel d'outil MCP côté serveur : à la demande, jamais en boucle. */
     @GET("api/agent/kafka/topics")
@@ -388,4 +426,40 @@ data class LagTrendDataDto(
     val producerRecordsPerSecond: MeasuredDto? = null,
     val consumerRecordsPerSecond: MeasuredDto? = null,
     val previousAtMs: MeasuredDto? = null
+)
+
+@Serializable
+data class WhoAmIDto(
+    val name: String,
+    val tenant: String? = null,
+    val roles: List<String> = emptyList(),
+    val features: Map<String, Boolean> = emptyMap()
+)
+
+@Serializable
+data class PlannedCallDto(
+    val tool: String? = null,
+    val connection: String? = null,
+    val arguments: JsonObject? = null,
+    val dryRun: Boolean = false
+)
+
+@Serializable
+data class SupervisionProposalDto(
+    val id: String,
+    val componentId: String,
+    val commit: String? = null,
+    val state: String,
+    val revision: Long = 0,
+    val owner: String? = null,
+    val proposedAt: String? = null,
+    val decidedBy: String? = null,
+    val decidedAt: String? = null,
+    val rejectionReason: String? = null
+)
+
+@Serializable
+data class InvestigationConfirmRequestDto(
+    val verdict: String,
+    val note: String? = null
 )

@@ -65,6 +65,10 @@ class ProdSessionRepository @Inject constructor(
     private val _freshnessTick = MutableStateFlow(0L)
     private var foregroundSyncJob: Job? = null
 
+    init {
+        runtimeContext.accessToken = secureTokenStorage.readToken(ACCESS_TOKEN_KEY)
+    }
+
     override val preferences: Flow<UserPreferences> = preferencesStore.preferences.onEach { prefs ->
         runtimeContext.environment = prefs.environment
         runtimeContext.accessToken = secureTokenStorage.readToken(ACCESS_TOKEN_KEY)
@@ -82,6 +86,7 @@ class ProdSessionRepository @Inject constructor(
         networkConnection.value = runCatching { api.getStatus() }.fold(
             onSuccess = {
                 _lastSyncedEpochMs.value = System.currentTimeMillis()
+                syncWhoAmI()
                 ConnectionState.LIVE
             },
             onFailure = { error ->
@@ -91,6 +96,20 @@ class ProdSessionRepository @Inject constructor(
                 }
             }
         )
+    }
+
+    /** Synchronise le locataire, les fonctions montées et le rôle effectif depuis `/api/agent/whoami`. */
+    private suspend fun syncWhoAmI() {
+        runCatching { api.getWhoAmI() }.onSuccess { whoami ->
+            whoami.tenant?.takeIf { it.isNotBlank() }?.let { runtimeContext.tenantId = it }
+            runtimeContext.mountedFeatures = whoami.features
+            val resolvedRole = when {
+                whoami.roles.any { it.equals("ADMIN", ignoreCase = true) } -> UserRole.SRE_ADMIN
+                whoami.roles.any { it.equals("OPERATOR", ignoreCase = true) } -> UserRole.SRE_OPERATOR
+                else -> UserRole.VIEWER
+            }
+            preferencesStore.setUserRole(resolvedRole)
+        }
     }
 
     override fun startForegroundSync() {
@@ -323,7 +342,7 @@ class ProdActionRepository @Inject constructor(
         idempotencyKey: String,
         biometricVerified: Boolean
     ): Result<Unit> = runCatching {
-        api.approveDecision(actionId)
+        api.approveDecision(actionId, idempotencyKey = idempotencyKey)
         refreshTrigger.tryEmit(Unit)
     }
 
@@ -332,7 +351,7 @@ class ProdActionRepository @Inject constructor(
         idempotencyKey: String,
         reason: String?
     ): Result<Unit> = runCatching {
-        api.rejectDecision(actionId, RejectionRequestDto(reason = reason))
+        api.rejectDecision(actionId, RejectionRequestDto(reason = reason), idempotencyKey = idempotencyKey)
         refreshTrigger.tryEmit(Unit)
     }
 
