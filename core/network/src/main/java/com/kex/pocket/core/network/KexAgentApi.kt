@@ -123,6 +123,22 @@ interface KexAgentApi {
 
     @GET("api/agent/kafka/topics/{topic}/groups/{group}/trend")
     suspend fun getLagTrend(@Path("topic") topic: String, @Path("group") groupId: String): KafkaLagTrendDto
+
+    /** Dépassements de seuils prédits par Argos Explorer (lecture bornée, sans SQL ni inférence). */
+    @GET("api/agent/forecasts/breaches")
+    suspend fun getForecastBreaches(): ForecastBreachesDto
+
+    /** Fraîcheur documentaire Argos RAG par composant (404 quand le suivi est désactivé). */
+    @GET("api/agent/supervision/sync/doc-freshness")
+    suspend fun getDocFreshness(): List<DocFreshnessReadingDto>
+
+    /** Fraîcheur documentaire Argos RAG pour le composant explicite d'une investigation. */
+    @GET("api/agent/investigations/{id}/doc-freshness")
+    suspend fun getInvestigationDocFreshness(@Path("id") investigationId: String): DocFreshnessHintDto
+
+    /** Synthèse canonique (`argos-rejection-feedback/v1`) des motifs de refus opérateur. */
+    @GET("api/agent/supervision/feedback/summary")
+    suspend fun getFeedbackSummary(): FeedbackSummaryDto
 }
 
 @Serializable
@@ -226,7 +242,10 @@ data class CorrelatedIncidentDto(
 )
 
 @Serializable
-data class RejectionRequestDto(val reason: String? = null)
+data class RejectionRequestDto(
+    val reason: String? = null,
+    val category: String? = null
+)
 
 @Serializable
 data class AuditEntryDto(
@@ -253,7 +272,8 @@ data class InvestigationSummaryDto(
     @SerialName("tool_calls") val toolCalls: Int = 0,
     val tokens: Long = 0,
     val hypotheses: Int = 0,
-    val diagnosis: String? = null
+    val diagnosis: String? = null,
+    @SerialName("doc_freshness") val docFreshness: DocFreshnessHintDto? = null
 )
 
 @Serializable
@@ -460,6 +480,71 @@ data class SupervisionProposalDto(
 
 @Serializable
 data class InvestigationConfirmRequestDto(
-    val verdict: String,
-    val note: String? = null
+    val confirmed: Boolean,
+    val reason: String,
+    @SerialName("runbook_id") val runbookId: String? = null
+)
+
+@Serializable
+data class ForecastThresholdDto(
+    val seriesId: String? = null,
+    val breached: Boolean = false,
+    val direction: String? = null,
+    val threshold: Double? = null,
+    val visibility: String? = null
+)
+
+@Serializable
+data class ForecastBreachRowDto(
+    val environment: String? = null,
+    val metricId: String? = null,
+    val windowEndAt: Long = 0L,
+    val generatedAt: Long = 0L,
+    val threshold: ForecastThresholdDto? = null
+)
+
+@Serializable
+data class ForecastBreachesDto(
+    val data: List<ForecastBreachRowDto>? = null,
+    val coverage: KafkaCoverageDto? = null,
+    val truncated: Boolean = false,
+    val unavailable: String? = null
+)
+
+@Serializable
+data class DocFreshnessReadingDto(
+    val componentId: String,
+    val expectedCommit: String? = null,
+    val indexedCommit: String? = null,
+    val docTypes: List<String> = emptyList(),
+    val documentCount: Int = 0,
+    val status: String = "UNKNOWN",
+    val checkedAt: String? = null,
+    val reason: String? = null
+)
+
+@Serializable
+data class DocFreshnessHintDto(
+    @SerialName("component_id") val componentId: String? = null,
+    val status: String = "UNKNOWN",
+    val reason: String? = null,
+    @SerialName("checked_at") val checkedAt: String? = null
+)
+
+@Serializable
+data class RecalibrationCandidateDto(
+    val processId: String? = null,
+    val capability: String? = null,
+    val count: Int = 0,
+    val lastReason: String? = null,
+    val lastAt: String? = null
+)
+
+@Serializable
+data class FeedbackSummaryDto(
+    val schema: String = "argos-rejection-feedback/v1",
+    val totalRejections: Int = 0,
+    val byCategory: Map<String, Int> = emptyMap(),
+    val byCapability: Map<String, Int> = emptyMap(),
+    val recalibrationCandidates: List<RecalibrationCandidateDto> = emptyList()
 )

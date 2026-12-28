@@ -14,6 +14,7 @@ import com.kex.pocket.core.model.NotificationEntry
 import com.kex.pocket.core.model.OverviewSnapshot
 import com.kex.pocket.core.model.PerformanceReading
 import com.kex.pocket.core.model.QuickPrompt
+import com.kex.pocket.core.model.RejectionCategory
 import com.kex.pocket.core.model.TopicCatalog
 import com.kex.pocket.core.model.TopicLag
 import com.kex.pocket.core.model.UserRole
@@ -74,7 +75,12 @@ interface ActionRepository {
     fun observeActions(environment: KexEnvironment): Flow<List<ActionProposal>>
     fun observeAuditLog(): Flow<List<AuditEntry>>
     suspend fun approveAction(actionId: String, idempotencyKey: String, biometricVerified: Boolean): Result<Unit>
-    suspend fun rejectAction(actionId: String, idempotencyKey: String, reason: String?): Result<Unit>
+    suspend fun rejectAction(
+        actionId: String,
+        idempotencyKey: String,
+        reason: String?,
+        category: RejectionCategory? = null
+    ): Result<Unit>
 }
 
 interface NotificationRepository {

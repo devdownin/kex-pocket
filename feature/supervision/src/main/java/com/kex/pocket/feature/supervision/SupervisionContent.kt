@@ -80,6 +80,12 @@ internal fun SupervisionContent(
                 )
             }
         }
+        if (overview.predictedBreaches.isNotEmpty()) {
+            item { PredictedBreachesBanner(breaches = overview.predictedBreaches) }
+        }
+        if (overview.staleDocsCount > 0) {
+            item { StaleDocsNotice(count = overview.staleDocsCount) }
+        }
         item { ProcessesSection(overview = overview, onOpenIncident = onOpenIncident) }
         item { EntryRow(text = "Topics Kafka et lag des groupes", onClick = onOpenTopics) }
         item {
@@ -101,6 +107,60 @@ internal fun SupervisionContent(
             }
         }
         item { EntryRow(text = "Performance de l'agent", onClick = onOpenPerformance) }
+    }
+}
+
+@Composable
+private fun PredictedBreachesBanner(breaches: List<com.kex.pocket.core.model.PredictedBreach>) {
+    val colors = LocalKexColors.current
+    val first = breaches.first()
+    val label = first.metricId ?: first.seriesId
+    KexGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        accentColor = colors.amber,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = if (breaches.size == 1) {
+                    "Prévision Explorer · 1 dépassement actif prévu"
+                } else {
+                    "Prévision Explorer · ${breaches.size} dépassements actifs prévus"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.amber
+            )
+            Text(
+                text = "$label (${first.direction} ${first.threshold})",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun StaleDocsNotice(count: Int) {
+    val colors = LocalKexColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.outline, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = if (count == 1) {
+                "Base RAG · 1 composant documenté à actualiser"
+            } else {
+                "Base RAG · $count composants documentés à actualiser"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceSecondary
+        )
     }
 }
 

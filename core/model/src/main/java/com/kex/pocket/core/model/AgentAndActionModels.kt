@@ -149,8 +149,19 @@ data class Investigation(
     val fetchedAtEpochMs: Long,
     val phases: List<InvestigationPhase> = emptyList(),
     val hypotheses: List<InvestigationHypothesis> = emptyList(),
-    val toolCallCount: Int? = null
+    val toolCallCount: Int? = null,
+    val docFreshness: DocFreshnessBadge? = null
 )
+
+/** Taxonomie fermée des motifs de refus opérateur (`argos-rejection-feedback/v1`). */
+@Serializable
+enum class RejectionCategory(val label: String) {
+    FALSE_POSITIVE("Faux positif"),
+    THRESHOLD_MISCALIBRATED("Seuil mal calibré"),
+    PLANNED_MAINTENANCE("Maintenance planifiée"),
+    WRONG_ROOT_CAUSE("Mauvaise cause racine"),
+    OTHER("Autre motif")
+}
 
 @Serializable
 enum class ActionRisk(val label: String) {

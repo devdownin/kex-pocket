@@ -524,7 +524,8 @@ class MockKexBackendEngine @Inject constructor(
     override suspend fun rejectAction(
         actionId: String,
         idempotencyKey: String,
-        reason: String?
+        reason: String?,
+        category: com.kex.pocket.core.model.RejectionCategory?
     ): Result<Unit> {
         val prefs = preferencesStore.preferences.first()
         val target = _actions.value.firstOrNull { it.id == actionId }
@@ -533,6 +534,12 @@ class MockKexBackendEngine @Inject constructor(
         if (_connectionState.value == ConnectionState.OFFLINE) {
             return Result.failure(IllegalStateException("Mode hors ligne actif."))
         }
+        val formattedReason = when {
+            category != null && !reason.isNullOrBlank() -> "[${category.name}] ${reason.trim()}"
+            category != null -> "[${category.name}] ${category.label}"
+            !reason.isNullOrBlank() -> reason.trim()
+            else -> "Refusée par l'opérateur @vous"
+        }
         val nowLabel = currentTimeLabel()
         _actions.update { list ->
             list.map { act ->
@@ -540,7 +547,7 @@ class MockKexBackendEngine @Inject constructor(
                     act.copy(
                         lifecycle = act.lifecycle.copy(
                             rejectedAt = nowLabel,
-                            failureReason = reason ?: "Refusée par l'opérateur @vous",
+                            failureReason = formattedReason,
                             actorName = "@vous",
                             idempotencyKey = idempotencyKey
                         )

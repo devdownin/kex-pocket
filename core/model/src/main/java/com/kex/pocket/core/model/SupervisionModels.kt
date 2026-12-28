@@ -83,6 +83,33 @@ data class AgentSummary(
     val stateReason: String? = null
 )
 
+/** Dépassement de seuil prédit actif par Argos Explorer (visibilité ACTIVE uniquement). */
+@Serializable
+data class PredictedBreach(
+    val seriesId: String,
+    val metricId: String? = null,
+    val environment: String? = null,
+    val direction: String = "ABOVE",
+    val threshold: Double,
+    val windowEndEpochMs: Long = 0L
+)
+
+/** Fraîcheur documentaire Argos RAG pour un composant ; illisible vaut toujours [UNKNOWN]. */
+@Serializable
+enum class DocFreshnessStatus(val label: String) {
+    FRESH("Doc à jour"),
+    STALE("Doc périmée"),
+    MISSING("Doc manquante"),
+    UNKNOWN("Fraîcheur inconnue")
+}
+
+@Serializable
+data class DocFreshnessBadge(
+    val componentId: String?,
+    val status: DocFreshnessStatus,
+    val reason: String? = null
+)
+
 @Serializable
 data class OverviewSnapshot(
     val environment: KexEnvironment,
@@ -94,5 +121,7 @@ data class OverviewSnapshot(
     val processCounts: ProcessCounts = ProcessCounts(),
     val processes: List<ProcessTile> = emptyList(),
     val alerts: List<AlertWindow> = emptyList(),
-    val nextDecisionTitle: String? = null
+    val nextDecisionTitle: String? = null,
+    val predictedBreaches: List<PredictedBreach> = emptyList(),
+    val staleDocsCount: Int = 0
 )

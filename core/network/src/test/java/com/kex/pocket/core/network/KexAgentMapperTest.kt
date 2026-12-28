@@ -297,4 +297,65 @@ class KexAgentMapperTest {
         assertEquals(3, performance.otherDecisions)
         assertTrue(runCatching { json.decodeFromString<AgentPerformanceDto>("{}") }.isFailure)
     }
+
+    @Test
+    fun `predictedBreaches ne retient que ACTIVE sur un relevé complet et non tronqué`() {
+        val dto = ForecastBreachesDto(
+            data = listOf(
+                ForecastBreachRowDto(
+                    environment = "prod",
+                    metricId = "orders-lag",
+                    windowEndAt = 1_766_872_800_000L,
+                    threshold = ForecastThresholdDto(
+                        seriesId = "prod:orders-lag",
+                        breached = true,
+                        direction = "ABOVE",
+                        threshold = 5000.0,
+                        visibility = "ACTIVE"
+                    )
+                ),
+                ForecastBreachRowDto(
+                    environment = "prod",
+                    metricId = "shadow-lag",
+                    threshold = ForecastThresholdDto(
+                        seriesId = "prod:shadow-lag",
+                        breached = true,
+                        direction = "ABOVE",
+                        threshold = 100.0,
+                        visibility = "SHADOW"
+                    )
+                )
+            ),
+            coverage = KafkaCoverageDto(complete = true, stopReason = "COMPLETE"),
+            truncated = false,
+            unavailable = null
+        )
+        val breaches = KexAgentMapper.predictedBreaches(dto)
+        assertEquals(1, breaches.size)
+        assertEquals("prod:orders-lag", breaches.single().seriesId)
+
+        assertTrue(KexAgentMapper.predictedBreaches(dto.copy(truncated = true)).isEmpty())
+        assertTrue(KexAgentMapper.predictedBreaches(dto.copy(unavailable = "Explorer KO")).isEmpty())
+        assertTrue(KexAgentMapper.predictedBreaches(dto.copy(coverage = KafkaCoverageDto(complete = false))).isEmpty())
+    }
+
+    @Test
+    fun `docFreshness compte STALE et MISSING et mappe les badges épistémiques`() {
+        val readings = listOf(
+            DocFreshnessReadingDto(componentId = "orders", status = "FRESH"),
+            DocFreshnessReadingDto(componentId = "billing", status = "STALE", reason = "Commit différent"),
+            DocFreshnessReadingDto(componentId = "shipping", status = "MISSING"),
+            DocFreshnessReadingDto(componentId = "broken", status = "UNREADABLE")
+        )
+        assertEquals(2, KexAgentMapper.staleDocsCount(readings))
+
+        val summary = InvestigationSummaryDto(
+            id = "inv-1",
+            state = "CONFIRMING",
+            docFreshness = DocFreshnessHintDto(componentId = "billing", status = "STALE", reason = "Commit différent")
+        )
+        val mapped = KexAgentMapper.toInvestigation(summary, env, now)
+        assertEquals(com.kex.pocket.core.model.DocFreshnessStatus.STALE, mapped.docFreshness?.status)
+        assertEquals("billing", mapped.docFreshness?.componentId)
+    }
 }

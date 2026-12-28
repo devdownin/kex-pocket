@@ -8,6 +8,8 @@ import com.kex.pocket.core.model.AgentState
 import com.kex.pocket.core.model.AgentSummary
 import com.kex.pocket.core.model.AlertWindow
 import com.kex.pocket.core.model.AuditEntry
+import com.kex.pocket.core.model.DocFreshnessBadge
+import com.kex.pocket.core.model.DocFreshnessStatus
 import com.kex.pocket.core.model.EpistemicType
 import com.kex.pocket.core.model.EvidenceItem
 import com.kex.pocket.core.model.EvidenceStatus
@@ -26,6 +28,7 @@ import com.kex.pocket.core.model.InvestigationStep
 import com.kex.pocket.core.model.InvestigationStepState
 import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.OverviewSnapshot
+import com.kex.pocket.core.model.PredictedBreach
 import com.kex.pocket.core.model.ProcessCounts
 import com.kex.pocket.core.model.ProcessState
 import com.kex.pocket.core.model.ProcessTile
@@ -84,7 +87,9 @@ object KexAgentMapper {
         dto: SupervisionOverviewDto,
         environment: KexEnvironment,
         nowEpochMs: Long,
-        history: SupervisionHistoryDto? = null
+        history: SupervisionHistoryDto? = null,
+        breaches: ForecastBreachesDto? = null,
+        docFreshness: List<DocFreshnessReadingDto>? = null
     ): OverviewSnapshot {
         val state = agentState(dto.agent)
         val lastCycleMs = epochMs(dto.agent.lastCycleAt)
@@ -114,9 +119,58 @@ object KexAgentMapper {
             ),
             processes = processTiles(dto, history),
             alerts = dto.alerts.map(::alertWindow).sortedWith(ALERT_ORDER),
-            nextDecisionTitle = dto.pending.firstOrNull()?.let { it.action ?: it.objective }
+            nextDecisionTitle = dto.pending.firstOrNull()?.let { it.action ?: it.objective },
+            predictedBreaches = predictedBreaches(breaches),
+            staleDocsCount = staleDocsCount(docFreshness)
         )
     }
+
+    /** Ne retient que les dépassements prédits ACTIVE sur un relevé complet et non tronqué. */
+    fun predictedBreaches(dto: ForecastBreachesDto?): List<PredictedBreach> =
+        if (dto == null || dto.unavailable != null || dto.truncated || dto.coverage?.complete != true) {
+            emptyList()
+        } else {
+            dto.data.orEmpty().mapNotNull { row ->
+                val threshold = row.threshold
+                val seriesId = threshold?.seriesId?.takeIf { it.isNotBlank() }
+                val limit = threshold?.threshold?.takeIf { it.isFinite() }
+                if (threshold != null && threshold.breached && threshold.visibility == "ACTIVE" &&
+                    seriesId != null && limit != null
+                ) {
+                    PredictedBreach(
+                        seriesId = seriesId,
+                        metricId = row.metricId?.takeIf { it.isNotBlank() },
+                        environment = row.environment?.takeIf { it.isNotBlank() },
+                        direction = threshold.direction ?: "ABOVE",
+                        threshold = limit,
+                        windowEndEpochMs = row.windowEndAt
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+
+    fun docFreshnessStatus(raw: String?): DocFreshnessStatus = when (raw) {
+        "FRESH" -> DocFreshnessStatus.FRESH
+        "STALE" -> DocFreshnessStatus.STALE
+        "MISSING" -> DocFreshnessStatus.MISSING
+        else -> DocFreshnessStatus.UNKNOWN
+    }
+
+    fun docFreshnessBadge(dto: DocFreshnessHintDto?): DocFreshnessBadge? = dto?.let {
+        DocFreshnessBadge(
+            componentId = it.componentId?.takeIf { id -> id.isNotBlank() },
+            status = docFreshnessStatus(it.status),
+            reason = it.reason?.takeIf { r -> r.isNotBlank() }
+        )
+    }
+
+    fun staleDocsCount(readings: List<DocFreshnessReadingDto>?): Int =
+        readings.orEmpty().count {
+            val status = docFreshnessStatus(it.status)
+            status == DocFreshnessStatus.STALE || status == DocFreshnessStatus.MISSING
+        }
 
     /** Les plus graves d'abord, puis l'ordre alphabétique : une tuile ne change pas de place sans raison. */
     private fun processTiles(dto: SupervisionOverviewDto, history: SupervisionHistoryDto?): List<ProcessTile> {
@@ -418,11 +472,17 @@ object KexAgentMapper {
             linkedActionId = null,
             serverTimestampEpochMs = epochMs(summary.updatedAt) ?: nowEpochMs,
             fetchedAtEpochMs = nowEpochMs,
-            toolCallCount = summary.toolCalls
+            toolCallCount = summary.toolCalls,
+            docFreshness = docFreshnessBadge(summary.docFreshness)
         )
     }
 
-    fun toInvestigation(detail: InvestigationDto, environment: KexEnvironment, nowEpochMs: Long): Investigation {
+    fun toInvestigation(
+        detail: InvestigationDto,
+        environment: KexEnvironment,
+        nowEpochMs: Long,
+        docFreshness: DocFreshnessHintDto? = null
+    ): Investigation {
         val name = text(detail.alert?.get("alert_name")) ?: detail.id
         val status = investigationStatus(detail.state)
         val steps = detail.observations.mapIndexed { idx, obs ->
@@ -474,7 +534,8 @@ object KexAgentMapper {
                     confidencePercent = percent(hypothesis.confidenceScore)
                 )
             }.sortedWith(compareBy({ it.status }, { -(it.confidencePercent ?: -1) })),
-            toolCallCount = detail.toolCalls
+            toolCallCount = detail.toolCalls,
+            docFreshness = docFreshnessBadge(docFreshness)
         )
     }
 

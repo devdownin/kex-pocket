@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.kex.pocket.core.model.ActionProposal
 import com.kex.pocket.core.model.AuditEntry
 import com.kex.pocket.core.model.ConnectionState
+import com.kex.pocket.core.model.RejectionCategory
 import com.kex.pocket.core.model.UserRole
 import com.kex.pocket.core.security.IdempotencyKeyGenerator
 import com.kex.pocket.data.ActionRepository
@@ -38,6 +39,7 @@ data class ActionsUiState(
     val connectionState: ConnectionState = ConnectionState.LIVE,
     val userRole: UserRole = UserRole.SRE_ADMIN,
     val pendingConfirmation: PendingApprovalConfirmation? = null,
+    val pendingRejection: ActionProposal? = null,
     val feedbackBanner: String? = null
 )
 
@@ -51,6 +53,7 @@ class ActionsViewModel @Inject constructor(
 
     private val guard = ActionApprovalGuard()
     private val confirmationFlow = MutableStateFlow<PendingApprovalConfirmation?>(null)
+    private val rejectionFlow = MutableStateFlow<ActionProposal?>(null)
     private val feedbackFlow = MutableStateFlow<String?>(null)
     private val inFlightActions = MutableStateFlow<Set<String>>(emptySet())
 
@@ -66,8 +69,8 @@ class ActionsViewModel @Inject constructor(
         actionRepository.observeAuditLog(),
         sessionRepository.preferences,
         sessionRepository.connectionState,
-        combine(confirmationFlow, feedbackFlow) { c, f -> c to f }
-    ) { actions, audit, prefs, conn, (confirm, feedback) ->
+        combine(confirmationFlow, rejectionFlow, feedbackFlow) { c, r, f -> Triple(c, r, f) }
+    ) { actions, audit, prefs, conn, (confirm, rejectTarget, feedback) ->
         ActionsUiState(
             pendingActions = actions.filter { it.lifecycle.isPendingDecision },
             recentActions = actions.filter { !it.lifecycle.isPendingDecision },
@@ -75,6 +78,7 @@ class ActionsViewModel @Inject constructor(
             connectionState = conn,
             userRole = prefs.userRole,
             pendingConfirmation = confirm,
+            pendingRejection = rejectTarget,
             feedbackBanner = feedback
         )
     }.stateIn(
@@ -150,15 +154,34 @@ class ActionsViewModel @Inject constructor(
         }
     }
 
+    fun requestReject(action: ActionProposal) {
+        if (action.id in inFlightActions.value) return
+        rejectionFlow.value = action
+    }
+
+    fun dismissRejection() {
+        rejectionFlow.value = null
+    }
+
+    fun confirmReject(category: RejectionCategory, note: String = "") {
+        val action = rejectionFlow.value ?: return
+        rejectionFlow.value = null
+        submitRejection(action, category, note.trim().ifBlank { category.label })
+    }
+
     fun reject(action: ActionProposal) {
+        submitRejection(action, RejectionCategory.OTHER, "Refusée depuis le cockpit mobile")
+    }
+
+    private fun submitRejection(action: ActionProposal, category: RejectionCategory, reason: String) {
         if (action.id in inFlightActions.value) return
         inFlightActions.update { it + action.id }
         viewModelScope.launch {
             try {
                 val key = idempotencyKeyGenerator.generate("reject-${action.id.lowercase()}")
-                val res = actionRepository.rejectAction(action.id, key, "Refusée depuis le cockpit mobile")
+                val res = actionRepository.rejectAction(action.id, key, reason, category)
                 feedbackFlow.value = res.fold(
-                    onSuccess = { "Action ${action.code} refusée et journalisée." },
+                    onSuccess = { "Action ${action.code} refusée (${category.label}) et journalisée." },
                     onFailure = { it.message ?: "Erreur lors du refus." }
                 )
             } finally {

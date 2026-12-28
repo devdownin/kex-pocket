@@ -103,6 +103,31 @@ class ActionsViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun `confirmReject forwards structured RejectionCategory and reason`() = runTest {
+        val session = FakeSessionRepo()
+        val repo = FakeActionRepo()
+        val vm = ActionsViewModel(session, repo, IdempotencyKeyGenerator())
+
+        val job = backgroundScope.launch { vm.state.collect() }
+        advanceUntilIdle()
+
+        val pendingAction = vm.state.value.pendingActions.first()
+        vm.requestReject(pendingAction)
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.pendingRejection)
+
+        vm.confirmReject(
+            category = com.kex.pocket.core.model.RejectionCategory.THRESHOLD_MISCALIBRATED,
+            note = "Seuil trop bas en batch"
+        )
+        advanceUntilIdle()
+
+        assertTrue(repo.rejectedCategories.contains(com.kex.pocket.core.model.RejectionCategory.THRESHOLD_MISCALIBRATED))
+        assertTrue(repo.rejectedReasons.contains("Seuil trop bas en batch"))
+        job.cancel()
+    }
+
     private class FakeSessionRepo : KexSessionRepository {
         override val preferences = MutableStateFlow(UserPreferences())
         override val connectionState = MutableStateFlow(ConnectionState.LIVE)
@@ -115,6 +140,8 @@ class ActionsViewModelTest {
 
     private class FakeActionRepo : ActionRepository {
         val approvedIds = mutableListOf<String>()
+        val rejectedCategories = mutableListOf<com.kex.pocket.core.model.RejectionCategory?>()
+        val rejectedReasons = mutableListOf<String?>()
         private val act = ActionProposal(
             id = "ACT-901",
             code = "#ACT-901",
@@ -139,6 +166,15 @@ class ActionsViewModelTest {
             approvedIds.add(actionId)
             return Result.success(Unit)
         }
-        override suspend fun rejectAction(actionId: String, idempotencyKey: String, reason: String?): Result<Unit> = Result.success(Unit)
+        override suspend fun rejectAction(
+            actionId: String,
+            idempotencyKey: String,
+            reason: String?,
+            category: com.kex.pocket.core.model.RejectionCategory?
+        ): Result<Unit> {
+            rejectedCategories.add(category)
+            rejectedReasons.add(reason)
+            return Result.success(Unit)
+        }
     }
 }
