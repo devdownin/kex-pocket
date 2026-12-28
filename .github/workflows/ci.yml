@@ -138,7 +138,7 @@ jobs:
           java-version: '17'
 
       - name: Cache Detekt CLI & Compose Rules
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/detekt
           key: detekt-1.23.8-compose-0.4.23-v2
