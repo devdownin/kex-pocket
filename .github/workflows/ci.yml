@@ -168,7 +168,7 @@ jobs:
 
       - name: Upload Detekt SARIF to GitHub Code Scanning
         if: always() && hashFiles('build/reports/detekt/detekt.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
           sarif_file: build/reports/detekt/detekt.sarif
@@ -354,7 +354,7 @@ jobs:
 
       - name: Upload Android Lint SARIF to GitHub Code Scanning
         if: always() && hashFiles('app/build/reports/lint-results-prodDebug.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
           sarif_file: app/build/reports/lint-results-prodDebug.sarif
