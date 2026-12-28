@@ -1,22 +1,28 @@
 (() => {
   'use strict';
 
-  // ---------- Theme Toggle (DarkKexColors / LightKexColors) ----------
+  // ---------- Theme Toggle (shared argos_theme cookie + DarkKexColors / LightKexColors) ----------
   const root = document.documentElement;
   const themeBtn = document.getElementById('theme-toggle');
-  const savedTheme = localStorage.getItem('kex-theme') || 'dark';
+  const sharedTheme = window.argosTheme ? window.argosTheme.get() : null;
+  const savedTheme = (sharedTheme === 'light' || sharedTheme === 'dark')
+    ? sharedTheme
+    : (localStorage.getItem('kex-theme') || 'dark');
 
   function applyTheme(theme) {
+    if (window.argosTheme) {
+      window.argosTheme.set(theme);
+    }
     if (theme === 'light') {
       root.setAttribute('data-theme', 'light');
       themeBtn.setAttribute('aria-pressed', 'true');
       themeBtn.textContent = 'Mode Sombre';
     } else {
-      root.removeAttribute('data-theme');
+      root.setAttribute('data-theme', 'dark');
       themeBtn.setAttribute('aria-pressed', 'false');
       themeBtn.textContent = 'Mode Clair';
     }
-    localStorage.setItem('kex-theme', theme);
+    try { localStorage.setItem('kex-theme', theme); } catch {}
   }
 
   applyTheme(savedTheme);
