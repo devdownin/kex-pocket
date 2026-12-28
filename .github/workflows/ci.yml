@@ -272,7 +272,7 @@ jobs:
       # Images obtenues et différences, quand un écran s'écarte de sa capture de référence.
       - name: Upload screenshot differences
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: screenshot-differences
           path: feature/*/build/outputs/roborazzi/**
