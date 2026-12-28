@@ -54,6 +54,7 @@ object NetworkModule {
         .writeTimeout(25, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
         .cache(Cache(File(context.cacheDir, "kex_http_cache"), HTTP_CACHE_SIZE_BYTES))
+        .addInterceptor(DynamicBaseUrlInterceptor { runtimeContext.apiBaseUrlOverride })
         .addInterceptor(
             EnvironmentHeaderInterceptor(
                 environmentProvider = { runtimeContext.environment },

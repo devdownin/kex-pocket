@@ -3,16 +3,17 @@ info:
   title: Kex-anHarness — API consommée par Kex Pocket
   version: 2.0.0
   description: >
-    Sous-ensemble de l'API REST de Kex-anHarness (/api/agent/...) que le client Android
-    com.kex.pocket appelle, recopié des contrôleurs du serveur (SupervisionController,
-    InvestigationController, KafkaViewController). Ce fichier ne définit pas l'API : il décrit ce que l'app en lit,
+    Sous-ensemble de l'API REST d'Argos Supervisor / Kex-anHarness (/api/agent/...) que le client Android
+    Argos Pocket (com.kex.pocket, code AS-PKT) appelle, recopié des contrôleurs du serveur
+    (WhoAmIController, SupervisionController, SupervisionProposalController, InvestigationController,
+    KafkaViewController). Ce fichier ne définit pas l'API : il décrit ce que l'app en lit,
     pour qu'une dérive se voie en revue. Le dialogue avec l'agent passe par A2A v1.0
     (/.well-known/agent-card.json puis JSON-RPC sur /api/agent/a2a/v1), décrit dans
     docs/integration-kex-anharness.md. La version 1.0.0 de ce fichier décrivait une API /mobile/v1
     que le serveur n'a jamais exposée.
 servers:
   - url: https://kex.example.org
-    description: Racine du serveur Kex-anHarness (propriété Gradle kexApiBaseUrl)
+    description: Racine du serveur Kex-anHarness (propriété Gradle kexApiBaseUrl ou surcharge runtime)
 security:
   - bearerAuth: []
 
@@ -32,10 +33,23 @@ components:
       required: true
       schema:
         type: string
+    ProposalId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
     InvestigationId:
       name: id
       in: path
       required: true
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Clé UUID d'idempotence générée par le client pour sécuriser les approbations et rejets.
       schema:
         type: string
 
@@ -394,7 +408,64 @@ components:
             previousAtMs: { $ref: '#/components/schemas/Measured' }
         unavailable: { type: [string, 'null'] }
 
+    WhoAmI:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        tenant: { type: [string, 'null'] }
+        roles:
+          type: array
+          items: { type: string }
+        features:
+          type: object
+          additionalProperties: { type: boolean }
+
+    PlannedCall:
+      type: object
+      description: Appel MCP exact qui sera exécuté à l'approbation d'une décision gouvernée.
+      properties:
+        tool: { type: [string, 'null'] }
+        connection: { type: [string, 'null'] }
+        arguments:
+          type: [object, 'null']
+          additionalProperties: true
+        dryRun: { type: boolean }
+
+    SupervisionProposal:
+      type: object
+      required: [id, componentId, state]
+      properties:
+        id: { type: string }
+        componentId: { type: string }
+        commit: { type: [string, 'null'] }
+        state: { type: string }
+        revision: { type: integer, format: int64 }
+        owner: { type: [string, 'null'] }
+        proposedAt: { type: [string, 'null'], format: date-time }
+        decidedBy: { type: [string, 'null'] }
+        decidedAt: { type: [string, 'null'], format: date-time }
+        rejectionReason: { type: [string, 'null'] }
+
+    InvestigationConfirmRequest:
+      type: object
+      required: [verdict]
+      properties:
+        verdict: { type: string }
+        note: { type: [string, 'null'] }
+
 paths:
+  /api/agent/whoami:
+    get:
+      operationId: getWhoAmI
+      summary: Identité, locataire, rôles réels et capacités actives du serveur
+      responses:
+        '200':
+          description: Identité résolue
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WhoAmI' }
+
   /api/agent/supervision/overview:
     get:
       operationId: getOverview
@@ -480,12 +551,26 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/Decision' }
 
+  /api/agent/supervision/decisions/{id}/call:
+    get:
+      operationId: getDecisionCall
+      summary: Appel MCP exact planifié pour une décision gouvernée
+      parameters:
+        - $ref: '#/components/parameters/DecisionId'
+      responses:
+        '200':
+          description: Appel MCP planifié
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlannedCall' }
+
   /api/agent/supervision/decisions/{id}/approve:
     post:
       operationId: approveDecision
       summary: Approuver une décision (OPERATOR ou ADMIN)
       parameters:
         - $ref: '#/components/parameters/DecisionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
           description: Décision mise à jour
@@ -499,6 +584,7 @@ paths:
       summary: Rejeter une décision (OPERATOR ou ADMIN)
       parameters:
         - $ref: '#/components/parameters/DecisionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: false
         content:
@@ -510,6 +596,52 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Decision' }
+
+  /api/agent/supervision/proposals:
+    get:
+      operationId: getProposals
+      summary: Propositions de supervision ARGOS issues des manifestes de conception
+      responses:
+        '200':
+          description: Propositions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SupervisionProposal' }
+
+  /api/agent/supervision/proposals/{id}/approve:
+    post:
+      operationId: approveProposal
+      summary: Approuver une proposition de supervision ARGOS (ADMIN ou propriétaire)
+      parameters:
+        - $ref: '#/components/parameters/ProposalId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Proposition mise à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupervisionProposal' }
+
+  /api/agent/supervision/proposals/{id}/reject:
+    post:
+      operationId: rejectProposal
+      summary: Rejeter une proposition de supervision ARGOS (ADMIN ou propriétaire)
+      parameters:
+        - $ref: '#/components/parameters/ProposalId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RejectionRequest' }
+      responses:
+        '200':
+          description: Proposition mise à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupervisionProposal' }
 
   /api/agent/supervision/audit:
     get:
@@ -584,6 +716,24 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Investigation' }
 
+  /api/agent/investigations/{id}/confirm:
+    post:
+      operationId: confirmInvestigation
+      summary: Enregistrer un verdict humain sur une enquête en phase CONFIRMING
+      parameters:
+        - $ref: '#/components/parameters/InvestigationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvestigationConfirmRequest' }
+      responses:
+        '200':
+          description: Enquête mise à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Investigation' }
+
   /api/agent/supervision/history:
     get:
       operationId: getHistory
@@ -592,6 +742,7 @@ paths:
         - name: limit
           in: query
           schema: { type: integer, maximum: 100 }
+
       responses:
         '200':
           description: Historique

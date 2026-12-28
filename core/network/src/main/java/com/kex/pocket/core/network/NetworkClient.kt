@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.Authenticator
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -41,10 +42,39 @@ class RuntimeNetworkContext @Inject constructor() {
 
     @Volatile
     var accessToken: String? = null
+
+    /** URL serveur choisie à l'exécution ; prioritaire sur BuildConfig.KEX_API_BASE_URL quand renseignée. */
+    @Volatile
+    var apiBaseUrlOverride: String? = null
+
+    /** Capacités montées déclarées par GET /api/agent/whoami. */
+    @Volatile
+    var mountedFeatures: Map<String, Boolean> = emptyMap()
 }
 
 fun interface TokenRefresher {
     fun refreshAccessToken(expiredToken: String?): String?
+}
+
+/** Réécrit schéma/hôte/port à la volée lorsqu'une URL Argos Supervisor est configurée à l'exécution. */
+class DynamicBaseUrlInterceptor(
+    private val overrideUrlProvider: () -> String?
+) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val rawOverride = overrideUrlProvider()?.trim()
+        val parsed = if (rawOverride.isNullOrEmpty()) null else rawOverride.toHttpUrlOrNull()
+        val request = if (parsed != null) {
+            val rewritten = chain.request().url.newBuilder()
+                .scheme(parsed.scheme)
+                .host(parsed.host)
+                .port(parsed.port)
+                .build()
+            chain.request().newBuilder().url(rewritten).build()
+        } else {
+            chain.request()
+        }
+        return chain.proceed(request)
+    }
 }
 
 class EnvironmentHeaderInterceptor(
