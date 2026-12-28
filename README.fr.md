@@ -224,7 +224,7 @@ Saisissez votre clé d'API Argos Supervisor ou votre jeton Bearer OIDC dans l'ap
 
 ## Contribuer
 
-Les contributions sont bienvenues par Pull Request. Avant de soumettre, exécutez :
+Les contributions sont bienvenues par Pull Request — voir [`CONTRIBUTING.md`](CONTRIBUTING.md). Avant de soumettre, exécutez :
 
 ```bash
 ./gradlew testMockDebugUnitTest :domain:jacocoTestCoverageVerification detekt lintMockDebug

@@ -157,9 +157,14 @@
       role: '`KexTheme` (Dark/Light + `ReducedMotion`), graphiques Compose Canvas (états, axe 24 heures, parcours, décision), composants M3 et tests UI Compose Robolectric (API 35).',
       deps: ':core:model, Compose BOM, Material 3, Robolectric'
     },
+    ':core:screenshot': {
+      layer: 'Visual Regression (Roborazzi)',
+      role: 'Harnais partagé de tests de régression visuelle Roborazzi pour capturer et comparer automatiquement les écrans Compose.',
+      deps: ':core:designsystem, Roborazzi, Robolectric'
+    },
     ':core:network': {
       layer: 'Networking (REST + A2A v1.0)',
-      role: 'Contrat Retrofit `KexMobileApi`, URLs `BuildConfig` (`-PkexApiBaseUrl`, `-PkexA2aBaseUrl`), `RuntimeNetworkContext`, `AuthTokenInterceptor`, `SseEventClient` (backoff 1s–30s) et client A2A natif (`A2aClient`, `A2aEpistemicMapper`, tests `MockWebServer`).',
+      role: 'Contrat Retrofit `KexAgentApi`, URLs `BuildConfig` (`-PkexApiBaseUrl`, `-PkexA2aBaseUrl`), `RuntimeNetworkContext`, `AuthTokenInterceptor`, `IdempotentRetryInterceptor`, `DynamicBaseUrlInterceptor` et client A2A v1.0 natif (`A2aClient`, `A2aEpistemicMapper`, tests `MockWebServer`).',
       deps: ':core:model, OkHttp, OkHttp-SSE, Retrofit, MockWebServer'
     },
     ':core:database': {

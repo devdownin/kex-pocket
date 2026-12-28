@@ -3,28 +3,29 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kex-anHarness Pocket — Cockpit SRE Android 15+ natif</title>
+  <title>Argos Pocket (AS-PKT) — Cockpit mobile SRE Android 15+ natif</title>
   <meta
     name="description"
-    content="Kex-anHarness Pocket (com.kex.pocket) : client mobile natif Android 15+ en Kotlin & Jetpack Compose pour superviser les agents SRE, analyser les incidents et gouverner les actions."
+    content="Argos Pocket (AS-PKT, com.kex.pocket) : client mobile natif Android 15+ en Kotlin & Jetpack Compose pour superviser Argos Supervisor, analyser les incidents et gouverner les actions."
   />
   <meta name="theme-color" content="#070B12" />
-  <meta property="og:title" content="Kex-anHarness Pocket — Cockpit SRE Android 15+" />
+  <meta property="og:title" content="Argos Pocket (AS-PKT) — Cockpit mobile SRE Android 15+" />
   <meta
     property="og:description"
-    content="Application Android 15+ native (Kotlin, Jetpack Compose, Material 3, Clean Architecture 13 modules) avec graphiques d'exploitation denses et gouvernance biométrique."
+    content="Application Android 15+ native de la suite ARGOS (Kotlin, Jetpack Compose, Material 3, Clean Architecture 14 modules) avec graphiques d'exploitation denses et gouvernance biométrique."
   />
   <meta property="og:type" content="website" />
-  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="icon" type="image/svg+xml" href="./brand/pocket-dark.svg" />
+  <link rel="apple-touch-icon" href="./brand/pocket-180.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="navbar">
     <div class="container nav-inner">
       <a class="brand" href="#top">
-        <img src="./favicon.svg" alt="Logo Kex-anHarness Pocket" />
-        <span>Kex-anHarness</span>
-        <span class="brand-sub">v1.0.0-mvp</span>
+        <img src="./brand/pocket-dark.svg" alt="Logo Argos Pocket" />
+        <span>Argos Pocket</span>
+        <span class="brand-sub">AS-PKT · v1.0.0-mvp</span>
       </a>
       <nav class="nav-links" aria-label="Navigation principale">
         <a href="#epistemic">Modèle épistémique</a>
@@ -55,16 +56,17 @@
         <div>
           <div class="eyebrow">
             <span class="pulse-dot" aria-hidden="true"></span>
-            Android 15+ · API 35 · Kotlin et Compose
+            Suite ARGOS · AS-PKT · Android 15+ (API 35)
           </div>
           <h1>
-            Le cockpit SRE mobile pour superviser vos agents
-            <span class="gradient-text">Kex-anHarness</span>
+            Le cockpit SRE mobile pour superviser
+            <span class="gradient-text">Argos Supervisor</span>
           </h1>
           <p class="hero-lead">
-            <strong>Kex Pocket</strong> (<code>com.kex.pocket</code>) est un client Android 15+ natif
-            en Kotlin, Jetpack Compose et Material 3 conçu selon une architecture Clean multi-modules
-            (13 modules) avec <strong>zéro logique d'agent embarquée</strong>, dialogue agent en streaming
+            <strong>Argos Pocket</strong> (<code>AS-PKT</code>, paquet <code>com.kex.pocket</code>) est le
+            client Android 15+ natif de la <a href="https://devdownin.github.io/Argos/">suite ARGOS</a>
+            en Kotlin, Jetpack Compose et Material 3, conçu selon une architecture Clean multi-modules
+            (14 modules) avec <strong>zéro logique d'agent embarquée</strong>, dialogue agent en streaming
             A2A v1.0 et gouvernance stricte des actions critiques.
           </p>
           <div class="hero-ctas">
@@ -96,7 +98,7 @@
         </div>
 
         <!-- Captures des vrais écrans, sur les données de démonstration -->
-        <div class="phone-shell" aria-label="Écrans de Kex Pocket">
+        <div class="phone-shell" aria-label="Écrans d'Argos Pocket">
           <div class="phone-screen">
             <img id="phone-shot" class="phone-shot" src="screens/supervision-dark.webp" width="720" height="1392"
               alt="Écran Supervision, données de démonstration" />
@@ -274,7 +276,7 @@
     <section id="architecture">
       <div class="container">
         <div class="section-header">
-          <div class="section-kicker">Clean Architecture · 13 modules Gradle</div>
+          <div class="section-kicker">Clean Architecture · 14 modules Gradle</div>
           <h2>Découpage modulaire &amp; flavors</h2>
           <p>
             Clique sur n'importe quel module pour inspecter son rôle et ses dépendances dans le
@@ -315,6 +317,7 @@
               <div class="mod-row">
                 <button class="mod-btn" type="button" data-mod=":core:model">:core:model</button>
                 <button class="mod-btn" type="button" data-mod=":core:designsystem">:core:designsystem</button>
+                <button class="mod-btn" type="button" data-mod=":core:screenshot">:core:screenshot</button>
                 <button class="mod-btn" type="button" data-mod=":core:network">:core:network</button>
                 <button class="mod-btn" type="button" data-mod=":core:database">:core:database</button>
                 <button class="mod-btn" type="button" data-mod=":core:security">:core:security</button>
@@ -347,8 +350,8 @@
             <span class="card-tag">Flavor prod · com.kex.pocket</span>
             <h3>Production : /api/agent + A2A v1.0</h3>
             <p>
-              Combine Retrofit + OkHttp + cache Room horodaté sur l'API REST <code>/api/agent</code> de
-              Kex-anHarness avec un <strong>client A2A v1.0 natif</strong>
+              Combine Retrofit + OkHttp + cache Room horodaté sur l'API REST <code>/api/agent</code>
+              d'Argos Supervisor avec un <strong>client A2A v1.0 natif</strong>
               (<code>/.well-known/agent-card.json</code>, <code>SendStreamingMessage</code>,
               <code>GetTask</code>) pour le dialogue agent.
             </p>
@@ -362,10 +365,10 @@
       <div class="container">
         <div class="section-header">
           <div class="section-kicker">OpenAPI 3.1.0 · /api/agent + A2A v1.0 JSON-RPC 2.0</div>
-          <h2>Contrat d'API consommé (16 endpoints) &amp; A2A</h2>
+          <h2>Contrat d'API (25 opérations REST) &amp; A2A (2)</h2>
           <p>
-            Le sous-ensemble de l'API de Kex-anHarness que l'application appelle. Authentification
-            par clé d'API en <code>Bearer</code> (saisie dans le panneau de contrôle) ; approuver,
+            Le contrat OpenAPI 3.1 déclaré contre Argos Supervisor (<code>Kex-anHarness</code>). Authentification
+            par clé d'API ou jeton OIDC en <code>Bearer</code> (saisi dans le panneau de contrôle) ; approuver,
             refuser, suspendre et reprendre exigent le rôle OPERATOR ou ADMIN côté serveur. Le
             dialogue agent passe par A2A v1.0 (en-tête <code>A2A-Version: 1.0</code>).
           </p>
@@ -373,9 +376,9 @@
 
         <div class="filter-bar">
           <div class="filter-group" role="group" aria-label="Filtrer les endpoints">
-            <button class="filter-btn active" type="button" data-filter="all">Tous (16)</button>
-            <button class="filter-btn" type="button" data-filter="get">GET (7)</button>
-            <button class="filter-btn" type="button" data-filter="post">POST (7)</button>
+            <button class="filter-btn active" type="button" data-filter="all">Tous (27)</button>
+            <button class="filter-btn" type="button" data-filter="get">GET (15)</button>
+            <button class="filter-btn" type="button" data-filter="post">POST (10)</button>
             <button class="filter-btn" type="button" data-filter="a2a">A2A (2)</button>
           </div>
           <div class="filter-group">
@@ -411,6 +414,12 @@
             <tbody id="api-tbody">
               <tr data-kind="get">
                 <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/whoami</td>
+                <td>Identité appelant, tenant, rôle RBAC et capacités montées</td>
+                <td class="mono">authentifié</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
                 <td class="mono">/api/agent/supervision/overview</td>
                 <td>Synthèse de supervision : processus, observations, alertes</td>
                 <td class="mono">lecture</td>
@@ -419,6 +428,18 @@
                 <td><span class="method method-get">GET</span></td>
                 <td class="mono">/api/agent/supervision/status</td>
                 <td>État de l'agent ; sert aussi de battement de cœur</td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/supervision/history</td>
+                <td>Historique des 20 derniers cycles de supervision par processus</td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/supervision/performance</td>
+                <td>Métriques de performance de l'agent (cycles, pertinence, exécutions)</td>
                 <td class="mono">lecture</td>
               </tr>
               <tr data-kind="get">
@@ -451,6 +472,12 @@
                 <td>Décisions en attente ou tranchées, affichées comme actions</td>
                 <td class="mono">lecture</td>
               </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/supervision/decisions/{id}/call</td>
+                <td>Appel MCP planifié d'une décision <em>(contrat réseau prêt, UI en cours)</em></td>
+                <td class="mono">lecture</td>
+              </tr>
               <tr data-kind="post">
                 <td><span class="method method-post">POST</span></td>
                 <td class="mono">/api/agent/supervision/decisions/{id}/approve</td>
@@ -462,6 +489,24 @@
                 <td class="mono">/api/agent/supervision/decisions/{id}/reject</td>
                 <td>Refuser une décision avec son motif</td>
                 <td class="mono">OPERATOR, ADMIN</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/supervision/proposals</td>
+                <td>Propositions de supervision ARGOS <em>(contrat réseau prêt, UI en cours)</em></td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="post">
+                <td><span class="method method-post">POST</span></td>
+                <td class="mono">/api/agent/supervision/proposals/{id}/approve</td>
+                <td>Approuver une proposition ARGOS <em>(contrat réseau prêt, UI en cours)</em></td>
+                <td class="mono">ADMIN / owner</td>
+              </tr>
+              <tr data-kind="post">
+                <td><span class="method method-post">POST</span></td>
+                <td class="mono">/api/agent/supervision/proposals/{id}/reject</td>
+                <td>Refuser une proposition ARGOS <em>(contrat réseau prêt, UI en cours)</em></td>
+                <td class="mono">ADMIN / owner</td>
               </tr>
               <tr data-kind="get">
                 <td><span class="method method-get">GET</span></td>
@@ -492,6 +537,30 @@
                 <td class="mono">/api/agent/investigations/{id}/run</td>
                 <td>Lancer ou relancer une investigation</td>
                 <td class="mono">OPERATOR, ADMIN</td>
+              </tr>
+              <tr data-kind="post">
+                <td><span class="method method-post">POST</span></td>
+                <td class="mono">/api/agent/investigations/{id}/confirm</td>
+                <td>Confirmation humaine d'une enquête <code>CONFIRMING</code> <em>(contrat réseau prêt, UI en cours)</em></td>
+                <td class="mono">OPERATOR, ADMIN</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/kafka/topics</td>
+                <td>Inventaire des topics Kafka relayé par Argos Supervisor</td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/kafka/topics/{topic}/lag</td>
+                <td>Lag consommateur par groupe sur un topic</td>
+                <td class="mono">lecture</td>
+              </tr>
+              <tr data-kind="get">
+                <td><span class="method method-get">GET</span></td>
+                <td class="mono">/api/agent/kafka/topics/{topic}/groups/{group}/trend</td>
+                <td>Tendance de lag en 2 points (<code>CAUGHT_UP</code> / <code>STALLED</code>…)</td>
+                <td class="mono">lecture</td>
               </tr>
               <tr data-kind="a2a">
                 <td><span class="method method-sse">A2A</span></td>
@@ -529,7 +598,7 @@
             <h3>Défense en profondeur</h3>
             <ul class="clean-list">
               <li><span>Chiffrement local</span><code class="mono">Keystore AES-GCM</code></li>
-              <li><span>Authentification</span><code class="mono">Clé d'API Bearer</code></li>
+              <li><span>Authentification</span><code class="mono">Clé d'API / OIDC Bearer</code></li>
               <li><span>Validation PROD</span><code class="mono">BiometricPrompt</code></li>
               <li><span>Logs réseau</span><code class="mono">Redaction auto</code></li>
               <li><span>Backup Android</span><code class="mono">allowBackup=false</code></li>
@@ -609,9 +678,10 @@ cd kex-pocket
   <footer>
     <div class="container footer-inner">
       <div>
-        <strong>Kex-anHarness Pocket</strong> · <code>com.kex.pocket</code> — Client Android 15+ natif.
+        <strong>Argos Pocket (AS-PKT)</strong> · <code>com.kex.pocket</code> — Client Android 15+ natif de la <a href="https://devdownin.github.io/Argos/">suite ARGOS</a>.
       </div>
       <div class="footer-links">
+        <a href="https://devdownin.github.io/Argos/" target="_blank" rel="noopener noreferrer">Suite ARGOS</a>
         <a href="https://github.com/devdownin/kex-pocket" target="_blank" rel="noopener noreferrer">Dépôt GitHub</a>
         <a href="https://github.com/devdownin/kex-pocket/actions" target="_blank" rel="noopener noreferrer">Actions CI</a>
         <a href="https://github.com/devdownin/kex-pocket/releases" target="_blank" rel="noopener noreferrer">Releases</a>

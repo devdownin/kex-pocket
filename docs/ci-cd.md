@@ -1,4 +1,6 @@
-# CI/CD & Qualité — Kex-anHarness Pocket (`com.kex.pocket`)
+# CI/CD & Qualité — Argos Pocket (`AS-PKT`, `com.kex.pocket`)
+
+> Fait partie de la [suite ARGOS](https://devdownin.github.io/Argos/) : [Argos Portal](https://github.com/devdownin/Argos) · [Argos Architect](https://github.com/devdownin/myarchitect) · [Argos Explorer](https://github.com/devdownin/Kafkaexplorer) · [Argos Supervisor](https://github.com/devdownin/Kex-anHarness) · [Argos RAG](https://github.com/devdownin/SpectraLLM) · **Argos Pocket**
 
 ## Vue d'ensemble des workflows GitHub Actions
 

@@ -224,7 +224,7 @@ Enter your Argos Supervisor API key or OIDC Bearer token inside the app by tappi
 
 ## Contributing
 
-Contributions are welcome via Pull Request. Before submitting, run:
+Contributions are welcome via Pull Request — see [`CONTRIBUTING.md`](CONTRIBUTING.md). Before submitting, run:
 
 ```bash
 ./gradlew testMockDebugUnitTest :domain:jacocoTestCoverageVerification detekt lintMockDebug
