@@ -18,6 +18,8 @@ import com.kex.pocket.core.designsystem.components.rateLabel
 import com.kex.pocket.core.designsystem.components.riskLabel
 import com.kex.pocket.core.designsystem.components.trendLabel
 import com.kex.pocket.core.designsystem.format.KexTimeFormat
+import com.kex.pocket.core.designsystem.theme.ArgosDarkColors
+import com.kex.pocket.core.designsystem.theme.ArgosLightColors
 import com.kex.pocket.core.designsystem.theme.DarkKexColors
 import com.kex.pocket.core.designsystem.theme.KexColorTokens
 import com.kex.pocket.core.designsystem.theme.LightKexColors
@@ -171,7 +173,7 @@ class ChartLogicTest {
 
     @Test
     fun `chaque couleur d'état reste lisible en texte dans les deux thèmes`() {
-        listOf(DarkKexColors, LightKexColors).forEach { colors ->
+        listOf(DarkKexColors, LightKexColors, ArgosDarkColors, ArgosLightColors).forEach { colors ->
             colors.accents().forEach { (name, accent) ->
                 val tint = accent.copy(alpha = 0.16f).compositeOver(colors.surface)
                 mapOf("surface" to colors.surface, "fond" to colors.background, "teinte" to tint).forEach { (place, background) ->

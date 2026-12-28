@@ -46,6 +46,51 @@ typealias ArgosColorTokens = KexColorTokens
 
 val DarkKexColors = KexColorTokens(
     isDark = true,
+    background = Color(0xFF070B12),
+    backgroundDeep = Color(0xFF04070D),
+    surface = Color(0xFF0F1624),
+    surfaceElevated = Color(0xFF162033),
+    surfaceGlass = Color(0xCC121B2D),
+    outline = Color(0xFF26354D),
+    outlineGlow = Color(0xFF38BDF8),
+    onSurfacePrimary = Color(0xFFF1F5F9),
+    onSurfaceSecondary = Color(0xFF94A3B8),
+    cyan = Color(0xFF22D3EE),
+    electricBlue = Color(0xFF3B82F6),
+    indigo = Color(0xFFA5B4FC),
+    emerald = Color(0xFF10B981),
+    amber = Color(0xFFF59E0B),
+    crimson = Color(0xFFF87171),
+    violet = Color(0xFFA78BFA),
+    slate = Color(0xFF94A3B8),
+    onAccent = Color(0xFF04101A)
+)
+
+val LightKexColors = KexColorTokens(
+    isDark = false,
+    background = Color(0xFFF4F7FB),
+    backgroundDeep = Color(0xFFE8EFF7),
+    surface = Color(0xFFFFFFFF),
+    surfaceElevated = Color(0xFFF1F5F9),
+    surfaceGlass = Color(0xF2FFFFFF),
+    outline = Color(0xFFCBD5E1),
+    outlineGlow = Color(0xFF0284C7),
+    onSurfacePrimary = Color(0xFF0F172A),
+    onSurfaceSecondary = Color(0xFF475569),
+    cyan = Color(0xFF155E75),
+    electricBlue = Color(0xFF2563EB),
+    indigo = Color(0xFF4338CA),
+    emerald = Color(0xFF065F46),
+    amber = Color(0xFF92400E),
+    crimson = Color(0xFFB91C1C),
+    violet = Color(0xFF6D28D9),
+    slate = Color(0xFF475569),
+    onAccent = Color.White
+)
+
+/** Palette sombre alignée sur les jetons ARGOS UI v1.1 (`tokens.json`, WCAG AA vérifié). */
+val ArgosDarkColors = KexColorTokens(
+    isDark = true,
     background = Color(0xFF0C1117),
     backgroundDeep = Color(0xFF070B10),
     surface = Color(0xFF141B24),
@@ -66,7 +111,8 @@ val DarkKexColors = KexColorTokens(
     onAccent = Color(0xFF06231F)
 )
 
-val LightKexColors = KexColorTokens(
+/** Palette claire alignée sur les jetons ARGOS UI v1.1 (`tokens.json`, WCAG AA vérifié). */
+val ArgosLightColors = KexColorTokens(
     isDark = false,
     background = Color(0xFFF3F6FA),
     backgroundDeep = Color(0xFFEAEFF5),
@@ -151,12 +197,22 @@ private val KexTypography = Typography(
 @Composable
 fun ArgosPocketTheme(
     darkTheme: Boolean = true,
+    useArgosPalette: Boolean = true,
     content: @Composable () -> Unit
-) = KexTheme(darkTheme = darkTheme, content = content)
+) {
+    val tokens = when {
+        useArgosPalette && darkTheme -> ArgosDarkColors
+        useArgosPalette -> ArgosLightColors
+        darkTheme -> DarkKexColors
+        else -> LightKexColors
+    }
+    KexTheme(darkTheme = darkTheme, tokens = tokens, content = content)
+}
 
 @Composable
 fun KexTheme(
     darkTheme: Boolean = true,
+    tokens: KexColorTokens = if (darkTheme) DarkKexColors else LightKexColors,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -169,8 +225,6 @@ fun KexTheme(
             ) == 0f
         }.getOrDefault(false)
     }
-
-    val tokens = if (darkTheme) DarkKexColors else LightKexColors
 
     val colorScheme = if (darkTheme) {
         darkColorScheme(
@@ -194,9 +248,9 @@ fun KexTheme(
         )
     } else {
         lightColorScheme(
-            primary = tokens.cyan,
+            primary = tokens.electricBlue,
             onPrimary = Color.White,
-            secondary = tokens.electricBlue,
+            secondary = tokens.cyan,
             onSecondary = Color.White,
             // Sans ces deux jetons, Material pose son violet par défaut sur les filtres actifs.
             secondaryContainer = tokens.surfaceElevated,
