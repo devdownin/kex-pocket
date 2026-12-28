@@ -1,27 +1,28 @@
-/* Kex-anHarness Pocket — site de présentation
-   Design tokens faithfully mirrored from KexTheme.kt (DarkKexColors / LightKexColors) */
+/* Argos Pocket (AS-PKT) — site de présentation
+   Design tokens faithfully mirrored from KexTheme.kt & ARGOS UI tokens.json */
 
 :root {
-  --bg: #070B12;
-  --bg-deep: #04070D;
-  --surface: #0F1624;
-  --surface-elevated: #162033;
-  --surface-glass: rgba(18, 27, 45, 0.80);
-  --outline: #26354D;
-  --outline-glow: #38BDF8;
-  --text-primary: #F1F5F9;
-  --text-secondary: #94A3B8;
-  --cyan: #22D3EE;
-  --blue: #3B82F6;
-  --indigo: #6366F1;
-  --emerald: #10B981;
-  --amber: #F59E0B;
-  --crimson: #EF4444;
-  --violet: #8B5CF6;
-  --slate: #64748B;
-  --grid-line: rgba(56, 189, 248, 0.06);
+  color-scheme: light dark;
+  --bg: #0C1117;
+  --bg-deep: #070B10;
+  --surface: #141B24;
+  --surface-elevated: #1D2632;
+  --surface-glass: rgba(20, 27, 36, 0.84);
+  --outline: #2B3645;
+  --outline-glow: #6CC9BD;
+  --text-primary: #E7ECF2;
+  --text-secondary: #A5B1C0;
+  --cyan: #6CC9BD;
+  --blue: #56A8FF;
+  --indigo: #A5B4FC;
+  --emerald: #6DDB9A;
+  --amber: #F3BD62;
+  --crimson: #F79292;
+  --violet: #C4B5FD;
+  --slate: #A5B1C0;
+  --grid-line: rgba(108, 201, 189, 0.06);
   --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.55);
-  --shadow-glow: 0 0 36px rgba(34, 211, 238, 0.14);
+  --shadow-glow: 0 0 36px rgba(108, 201, 189, 0.14);
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 24px;
@@ -30,26 +31,27 @@
 }
 
 [data-theme="light"] {
-  --bg: #F4F7FB;
-  --bg-deep: #E8EFF7;
+  color-scheme: light;
+  --bg: #F3F6FA;
+  --bg-deep: #EAEFF5;
   --surface: #FFFFFF;
-  --surface-elevated: #F1F5F9;
+  --surface-elevated: #EAEFF5;
   --surface-glass: rgba(255, 255, 255, 0.92);
-  --outline: #CBD5E1;
-  --outline-glow: #0284C7;
-  --text-primary: #0F172A;
-  --text-secondary: #475569;
-  --cyan: #0891B2;
-  --blue: #2563EB;
-  --indigo: #4F46E5;
-  --emerald: #059669;
-  --amber: #D97706;
-  --crimson: #DC2626;
-  --violet: #7C3AED;
-  --slate: #475569;
-  --grid-line: rgba(2, 132, 199, 0.07);
-  --shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.12);
-  --shadow-glow: 0 0 28px rgba(37, 99, 235, 0.10);
+  --outline: #D3DBE5;
+  --outline-glow: #0F6F68;
+  --text-primary: #17212E;
+  --text-secondary: #4A586A;
+  --cyan: #0F6F68;
+  --blue: #0F6F68;
+  --indigo: #4338CA;
+  --emerald: #17693D;
+  --amber: #8A4B00;
+  --crimson: #B42332;
+  --violet: #683CB8;
+  --slate: #4A586A;
+  --grid-line: rgba(15, 111, 104, 0.07);
+  --shadow-lg: 0 20px 50px rgba(23, 33, 46, 0.12);
+  --shadow-glow: 0 0 28px rgba(15, 111, 104, 0.10);
 }
 
 *,
