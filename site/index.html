@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Argos Pocket (AS-PKT) — Cockpit mobile SRE Android 15+ natif</title>
+  <title>Argos Pocket — Voyez l’incident, vérifiez les preuves, décidez depuis votre téléphone</title>
   <meta
     name="description"
-    content="Argos Pocket (AS-PKT, com.kex.pocket) : client mobile natif Android 15+ en Kotlin & Jetpack Compose pour superviser Argos Supervisor, analyser les incidents et gouverner les actions."
+    content="Argos Pocket est l’application Android d’astreinte : l’état de vos processus, les preuves derrière chaque incident, et l’action à approuver ou à rejeter depuis votre téléphone."
   />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#0C1117" />
-  <meta property="og:title" content="Argos Pocket (AS-PKT) — Cockpit mobile SRE Android 15+" />
+  <meta property="og:title" content="Argos Pocket — Le cockpit mobile d’astreinte" />
   <meta
     property="og:description"
-    content="Application Android 15+ native de la suite ARGOS (Kotlin, Jetpack Compose, Material 3, Clean Architecture 14 modules) avec graphiques d'exploitation denses et gouvernance biométrique."
+    content="L’état de vos processus, les preuves derrière chaque incident, et l’action à approuver ou à rejeter depuis votre téléphone. Android 15 et plus."
   />
   <meta property="og:type" content="website" />
   <link rel="icon" type="image/svg+xml" href="./brand/pocket-dark.svg" />
@@ -27,11 +27,11 @@
       <a class="brand" href="#top">
         <img src="./brand/pocket-dark.svg" alt="Logo Argos Pocket" />
         <span>Argos Pocket</span>
-        <span class="brand-sub">AS-PKT · v1.0.0-mvp</span>
+        <span class="brand-sub">v1.0.0-mvp</span>
       </a>
       <nav class="nav-links" aria-label="Navigation principale">
-        <a href="#epistemic">Modèle épistémique</a>
         <a href="#cockpit">5 écrans</a>
+        <a href="#epistemic">Garde-fous</a>
         <a href="#architecture">Architecture</a>
         <a href="#api">API /api/agent</a>
         <a href="#security-ci">Sécurité &amp; CI</a>
@@ -58,44 +58,26 @@
         <div>
           <div class="eyebrow">
             <span class="pulse-dot" aria-hidden="true"></span>
-            Suite ARGOS · AS-PKT · Android 15+ (API 35)
+            Application Android d’astreinte · Open source
           </div>
           <h1>
-            Le cockpit SRE mobile pour superviser
-            <span class="gradient-text">Argos Supervisor</span>
+            L’incident, les preuves,
+            <span class="gradient-text">la décision. En poche.</span>
           </h1>
           <p class="hero-lead">
-            <strong>Argos Pocket</strong> (<code>AS-PKT</code>, paquet <code>com.kex.pocket</code>) est le
-            client Android 15+ natif de la <a href="https://devdownin.github.io/Argos/">suite ARGOS</a>
-            en Kotlin, Jetpack Compose et Material 3, conçu selon une architecture Clean multi-modules
-            (14 modules) avec <strong>zéro logique d'agent embarquée</strong>, dialogue agent en streaming
-            A2A v1.0 et gouvernance stricte des actions critiques.
+            Vous êtes d’astreinte, loin de votre bureau, et une action attend votre accord.
+            <strong>Argos Pocket</strong> montre l’état de vos processus et les preuves derrière chaque
+            incident, puis vous laisse approuver ou rejeter, après votre empreinte ou le code du téléphone. Elle se
+            connecte à votre serveur <a href="https://github.com/devdownin/Kex-anHarness">Argos Supervisor</a>.
           </p>
           <div class="hero-ctas">
-            <a class="btn btn-primary" href="#cockpit">Explorer le cockpit</a>
-            <a
-              class="btn"
-              href="https://github.com/devdownin/kex-pocket/actions"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              CI GitHub Actions
-            </a>
-            <a
-              class="btn"
-              href="https://github.com/devdownin/kex-pocket/blob/main/docs/api-contract.yaml"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Contrat OpenAPI 3.1
-            </a>
+            <a class="btn btn-primary" href="#cockpit">Voir les 5 écrans</a>
+            <a class="btn" href="#quickstart">L’essayer sans serveur</a>
           </div>
           <div class="spec-pills">
-            <span class="pill">Kotlin 2.0.21</span>
-            <span class="pill">Compose BOM 2024.12</span>
-            <span class="pill">minSdk / targetSdk 35</span>
-            <span class="pill">Graphiques Compose Canvas</span>
-            <span class="pill">Flavors mock &amp; prod</span>
+            <span class="pill">Android 15 et plus</span>
+            <span class="pill">Pas de réseau, pas d’approbation</span>
+            <span class="pill">Une valeur absente n’est jamais zéro</span>
           </div>
         </div>
 
@@ -142,16 +124,79 @@
       </div>
     </section>
 
+    <!-- 5 Cockpit Screens -->
+    <section id="cockpit">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">Écrans</div>
+          <h2>Cinq questions, cinq écrans</h2>
+          <p>
+            Tout va bien ? Qu’est-ce qui est en panne ? Pourquoi ? Qu’a-t-on vérifié ? Dois-je approuver&nbsp;?
+            Chaque écran répond à l’une d’elles.
+          </p>
+        </div>
+
+        <div class="bento-5">
+          <article class="card">
+            <span class="card-tag">Tout va bien ?</span>
+            <h3>Supervision temps réel</h3>
+            <p>
+              Barre des états, une tuile par processus avec son retard, alertes ouvertes sur un axe
+              de 24 heures et décision en attente en tête d'écran.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Qu’est-ce qui est en panne ?</span>
+            <h3>Incidents</h3>
+            <p>
+              Une ligne par incident avec sa durée sur 24 heures, filtres comptés par gravité,
+              diagnostic, confiance, preuves MCP et décision liée.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Pourquoi ?</span>
+            <h3>Dialogue Agent IA</h3>
+            <p>
+              Interaction structurée avec les agents SRE : chaque bloc dit s'il est une observation,
+              une hypothèse ou un diagnostic, avec ses preuves.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Qu’a-t-on vérifié ?</span>
+            <h3>Enquêtes</h3>
+            <p>
+              Temps passé dans chaque état, hypothèses et leur confiance, appels d'outils réussis,
+              sans mesure, en échec ou refusés. Lancement par <code>POST /investigations</code>.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Dois-je approuver&nbsp;?</span>
+            <h3>Gouvernance des actions</h3>
+            <p>
+              Risque, confiance et échéance sur une ligne, approbation biométrique en production,
+              rejet motivé et journal d'audit complet traçant <code>proposed_at</code>,
+              <code>approved_at</code>, <code>executed_at</code>, <code>verified_at</code> et
+              <code>failed_at</code>.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <!-- Epistemic Model & Guardrails -->
     <section id="epistemic">
       <div class="container">
         <div class="section-header">
-          <div class="section-kicker">Contrat épistémique strict</div>
-          <h2>Zéro logique d'agent embarquée</h2>
+          <div class="section-kicker">Garde-fous</div>
+          <h2>Dire ce qu’on sait, et comment on le sait</h2>
           <p>
-            L'application mobile n'invente ni n'exécute de raisonnement autonome : elle restitue
-            fidèlement les objets épistémiques émis par le backend Kex-anHarness et applique des
-            garde-fous déterministes avant toute approbation.
+            L’application n’embarque aucune logique d’agent. Elle distingue une observation d’une
+            hypothèse ou d’un diagnostic, tels que le serveur les transmet, et applique ses propres
+            garde-fous avant toute approbation.
           </p>
         </div>
 
@@ -206,70 +251,6 @@
               soumissions par <code>Idempotency-Key</code>.
             </p>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5 Cockpit Screens -->
-    <section id="cockpit">
-      <div class="container">
-        <div class="section-header">
-          <div class="section-kicker">Écrans</div>
-          <h2>Les 5 écrans du cockpit mobile</h2>
-          <p>
-            Navigation 5 onglets, deep links natifs <code>kex://</code>, layouts adaptatifs
-            <code>WindowSizeClass</code>, Edge-to-Edge, Predictive Back et support du mode
-            <code>Reduced Motion</code>.
-          </p>
-        </div>
-
-        <div class="bento-5">
-          <article class="card">
-            <span class="card-tag">:feature:supervision</span>
-            <h3>Supervision temps réel</h3>
-            <p>
-              Barre des états, une tuile par processus avec son retard, alertes ouvertes sur un axe
-              de 24 heures et décision en attente en tête d'écran.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="card-tag">:feature:incidents</span>
-            <h3>Incidents</h3>
-            <p>
-              Une ligne par incident avec sa durée sur 24 heures, filtres comptés par gravité,
-              diagnostic, confiance, preuves MCP et décision liée.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="card-tag">:feature:agent</span>
-            <h3>Dialogue Agent IA</h3>
-            <p>
-              Interaction structurée avec les agents SRE : chaque bloc dit s'il est une observation,
-              une hypothèse ou un diagnostic, avec ses preuves.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="card-tag">:feature:investigations</span>
-            <h3>Enquêtes</h3>
-            <p>
-              Temps passé dans chaque état, hypothèses et leur confiance, appels d'outils réussis,
-              sans mesure, en échec ou refusés. Lancement par <code>POST /investigations</code>.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="card-tag">:feature:actions</span>
-            <h3>Gouvernance des actions</h3>
-            <p>
-              Risque, confiance et échéance sur une ligne, approbation biométrique en production,
-              rejet motivé et journal d'audit complet traçant <code>proposed_at</code>,
-              <code>approved_at</code>, <code>executed_at</code>, <code>verified_at</code> et
-              <code>failed_at</code>.
-            </p>
-          </article>
         </div>
       </div>
     </section>
@@ -680,10 +661,9 @@ cd kex-pocket
   <footer>
     <div class="container footer-inner">
       <div>
-        <strong>Argos Pocket (AS-PKT)</strong> · <code>com.kex.pocket</code> — Client Android 15+ natif de la <a href="https://devdownin.github.io/Argos/">suite ARGOS</a>.
+        <strong>Argos Pocket</strong> · <a href="https://devdownin.github.io/Argos/">fait partie de la suite ARGOS</a>
       </div>
       <div class="footer-links">
-        <a href="https://devdownin.github.io/Argos/" target="_blank" rel="noopener noreferrer">Suite ARGOS</a>
         <a href="https://github.com/devdownin/kex-pocket" target="_blank" rel="noopener noreferrer">Dépôt GitHub</a>
         <a href="https://github.com/devdownin/kex-pocket/actions" target="_blank" rel="noopener noreferrer">Actions CI</a>
         <a href="https://github.com/devdownin/kex-pocket/releases" target="_blank" rel="noopener noreferrer">Releases</a>
