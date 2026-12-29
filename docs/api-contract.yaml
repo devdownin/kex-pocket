@@ -179,10 +179,23 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Decision' }
 
+    RejectionCategory:
+      type: string
+      enum:
+        - FALSE_POSITIVE
+        - THRESHOLD_MISCALIBRATED
+        - PLANNED_MAINTENANCE
+        - WRONG_ROOT_CAUSE
+        - OTHER
+
     RejectionRequest:
       type: object
       properties:
         reason: { type: [string, 'null'] }
+        category:
+          oneOf:
+            - $ref: '#/components/schemas/RejectionCategory'
+            - type: 'null'
 
     AuditEntry:
       type: object
@@ -230,6 +243,10 @@ components:
         tokens: { type: integer }
         hypotheses: { type: integer }
         diagnosis: { type: [string, 'null'] }
+        doc_freshness:
+          oneOf:
+            - $ref: '#/components/schemas/DocFreshnessHint'
+            - type: 'null'
 
     Investigation:
       type: object
@@ -449,10 +466,90 @@ components:
 
     InvestigationConfirmRequest:
       type: object
-      required: [verdict]
+      description: >
+        Verdict humain sur une enquête en phase CONFIRMING. Kex-anHarness attend
+        confirmed (booléen), reason (motif non vide) et runbook_id (facultatif).
       properties:
-        verdict: { type: string }
-        note: { type: [string, 'null'] }
+        confirmed: { type: boolean }
+        reason: { type: string }
+        runbook_id: { type: [string, 'null'] }
+        verdict:
+          type: string
+          deprecated: true
+        note:
+          type: [string, 'null']
+          deprecated: true
+
+    DocFreshnessHint:
+      type: object
+      required: [status]
+      properties:
+        component_id: { type: [string, 'null'] }
+        status: { type: string, enum: [FRESH, STALE, MISSING, UNKNOWN] }
+        reason: { type: [string, 'null'] }
+        checked_at: { type: [string, 'null'], format: date-time }
+
+    DocFreshnessReading:
+      type: object
+      required: [componentId, status]
+      properties:
+        componentId: { type: string }
+        expectedCommit: { type: [string, 'null'] }
+        indexedCommit: { type: [string, 'null'] }
+        docTypes:
+          type: array
+          items: { type: string }
+        documentCount: { type: integer }
+        status: { type: string, enum: [FRESH, STALE, MISSING, UNKNOWN] }
+        checkedAt: { type: [string, 'null'], format: date-time }
+        reason: { type: [string, 'null'] }
+
+    ForecastBreaches:
+      type: object
+      properties:
+        data:
+          type: [array, 'null']
+          items:
+            type: object
+            properties:
+              environment: { type: [string, 'null'] }
+              metricId: { type: [string, 'null'] }
+              windowEndAt: { type: integer, format: int64 }
+              generatedAt: { type: integer, format: int64 }
+              threshold:
+                type: [object, 'null']
+                properties:
+                  seriesId: { type: [string, 'null'] }
+                  breached: { type: boolean }
+                  direction: { type: [string, 'null'], enum: [ABOVE, BELOW, null] }
+                  threshold: { type: [number, 'null'] }
+                  visibility: { type: [string, 'null'], enum: [SHADOW, VISIBLE, ACTIVE, null] }
+        coverage: { $ref: '#/components/schemas/KafkaCoverage' }
+        truncated: { type: boolean }
+        unavailable: { type: [string, 'null'] }
+
+    FeedbackSummary:
+      type: object
+      required: [schema, totalRejections]
+      properties:
+        schema: { type: string }
+        totalRejections: { type: integer }
+        byCategory:
+          type: object
+          additionalProperties: { type: integer }
+        byCapability:
+          type: object
+          additionalProperties: { type: integer }
+        recalibrationCandidates:
+          type: array
+          items:
+            type: object
+            properties:
+              processId: { type: [string, 'null'] }
+              capability: { type: [string, 'null'] }
+              count: { type: integer }
+              lastReason: { type: [string, 'null'] }
+              lastAt: { type: [string, 'null'], format: date-time }
 
 paths:
   /api/agent/whoami:
@@ -807,3 +904,51 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AgentPerformance' }
+
+  /api/agent/forecasts/breaches:
+    get:
+      operationId: getForecastBreaches
+      summary: Dépassements de seuils prédits par Argos Explorer (lecture bornée)
+      responses:
+        '200':
+          description: Dépassements prédits ou raison dans unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ForecastBreaches' }
+
+  /api/agent/supervision/sync/doc-freshness:
+    get:
+      operationId: getDocFreshness
+      summary: Fraîcheur documentaire Argos RAG par composant supervisé
+      responses:
+        '200':
+          description: Relevés de fraîcheur documentaire
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DocFreshnessReading' }
+
+  /api/agent/investigations/{id}/doc-freshness:
+    get:
+      operationId: getInvestigationDocFreshness
+      summary: Fraîcheur documentaire Argos RAG du composant explicite de l'enquête
+      parameters:
+        - $ref: '#/components/parameters/InvestigationId'
+      responses:
+        '200':
+          description: Indicateur épistémique de fraîcheur RAG
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocFreshnessHint' }
+
+  /api/agent/supervision/feedback/summary:
+    get:
+      operationId: getFeedbackSummary
+      summary: Synthèse canonique argos-rejection-feedback/v1 des motifs de refus
+      responses:
+        '200':
+          description: Synthèse agrégée des motifs de refus
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackSummary' }

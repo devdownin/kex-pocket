@@ -84,6 +84,17 @@ internal fun InvestigationCard(
             if (investigation.steps.isNotEmpty()) {
                 ToolCalls(investigation = investigation)
             }
+            investigation.docFreshness?.takeIf {
+                it.status == com.kex.pocket.core.model.DocFreshnessStatus.STALE ||
+                    it.status == com.kex.pocket.core.model.DocFreshnessStatus.MISSING
+            }?.let { badge ->
+                val target = badge.componentId?.let { " ($it)" }.orEmpty()
+                Text(
+                    text = "Base RAG$target · ${badge.status.label}${badge.reason?.let { " — $it" }.orEmpty()}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.amber
+                )
+            }
             investigation.conclusion?.let { LabelledText(label = "Diagnostic", text = it) }
             InvestigationButtons(investigation = investigation, onRun = onRun, onOpenAction = onOpenAction)
         }

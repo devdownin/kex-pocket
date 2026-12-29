@@ -13,6 +13,7 @@ import com.kex.pocket.core.model.KexEnvironment
 import com.kex.pocket.core.model.NotificationEntry
 import com.kex.pocket.core.model.OverviewSnapshot
 import com.kex.pocket.core.model.PerformanceReading
+import com.kex.pocket.core.model.RejectionCategory
 import com.kex.pocket.core.model.UserRole
 import com.kex.pocket.core.network.KexAgentApi
 import com.kex.pocket.core.network.KexAgentMapper
@@ -208,9 +209,18 @@ class ProdSupervisionRepository @Inject constructor(
                     environmentCode = environment.code,
                     serverTimestamp = { it.serverTimestampEpochMs }
                 ) {
-                    // L'historique est un plus : son absence (serveur ancien, redémarrage) ne retire pas la vue.
+                    // L'historique, les prévisions et la fraîcheur RAG sont des plus : leur absence ne retire pas la vue.
                     val history = runCatching { api.getHistory(HISTORY_CYCLES) }.getOrNull()
-                    KexAgentMapper.toOverview(api.getOverview(), environment, System.currentTimeMillis(), history)
+                    val breaches = runCatching { api.getForecastBreaches() }.getOrNull()
+                    val docFreshness = runCatching { api.getDocFreshness() }.getOrNull()
+                    KexAgentMapper.toOverview(
+                        dto = api.getOverview(),
+                        environment = environment,
+                        nowEpochMs = System.currentTimeMillis(),
+                        history = history,
+                        breaches = breaches,
+                        docFreshness = docFreshness
+                    )
                 }
                 if (snapshot != null) {
                     lastOverview = snapshot
@@ -349,9 +359,14 @@ class ProdActionRepository @Inject constructor(
     override suspend fun rejectAction(
         actionId: String,
         idempotencyKey: String,
-        reason: String?
+        reason: String?,
+        category: RejectionCategory?
     ): Result<Unit> = runCatching {
-        api.rejectDecision(actionId, RejectionRequestDto(reason = reason), idempotencyKey = idempotencyKey)
+        api.rejectDecision(
+            decisionId = actionId,
+            payload = RejectionRequestDto(reason = reason, category = category?.name),
+            idempotencyKey = idempotencyKey
+        )
         refreshTrigger.tryEmit(Unit)
     }
 

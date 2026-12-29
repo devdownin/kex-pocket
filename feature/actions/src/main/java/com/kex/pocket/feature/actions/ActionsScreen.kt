@@ -47,7 +47,7 @@ fun ActionsScreen(
         nowEpochMs = now,
         evaluateCanApprove = viewModel::evaluateCanApprove,
         onApprove = viewModel::requestApprove,
-        onReject = viewModel::reject,
+        onReject = viewModel::requestReject,
         onClearFeedback = viewModel::clearFeedback,
         onOpenAudit = { showAuditDialog = true }
     )
@@ -58,6 +58,14 @@ fun ActionsScreen(
             biometricAuthenticator = biometricAuthenticator,
             onConfirm = viewModel::confirmApproved,
             onDismiss = viewModel::dismissConfirmation
+        )
+    }
+
+    state.pendingRejection?.let { target ->
+        RejectionDialog(
+            action = target,
+            onConfirm = viewModel::confirmReject,
+            onDismiss = viewModel::dismissRejection
         )
     }
 
@@ -131,6 +139,62 @@ private fun ConfirmationDialog(
                 Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Signer & Exécuter", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annuler")
+            }
+        }
+    )
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RejectionDialog(
+    action: com.kex.pocket.core.model.ActionProposal,
+    onConfirm: (com.kex.pocket.core.model.RejectionCategory, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalKexColors.current
+    var selected by remember(action.id) { mutableStateOf(com.kex.pocket.core.model.RejectionCategory.FALSE_POSITIVE) }
+    var note by remember(action.id) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Motif du refus · ${action.code}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(action.title, style = MaterialTheme.typography.titleSmall)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    com.kex.pocket.core.model.RejectionCategory.entries.forEach { category ->
+                        androidx.compose.material3.FilterChip(
+                            selected = selected == category,
+                            onClick = { selected = category },
+                            label = { Text(category.label) }
+                        )
+                    }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Précision (facultative)") },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selected, note) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.crimson,
+                    contentColor = colors.onAccent
+                )
+            ) {
+                Text("Confirmer le refus", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
